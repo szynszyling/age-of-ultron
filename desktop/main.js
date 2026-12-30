@@ -1,6 +1,6 @@
 /* The desktop widget: one hologram in the bottom right corner, over everything,
  * driven from a tray icon or by the assistant over http://127.0.0.1:8765.
- * Start it with `widget/holo start`. */
+ * Start it with `holo start`. */
 'use strict';
 const { app, BrowserWindow, Menu, Tray, ipcMain, nativeImage, screen } = require('electron');
 const fs = require('node:fs');

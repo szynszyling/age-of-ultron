@@ -1,5 +1,9 @@
 # Jarvis / Ultron Voice-Reactive Neural Holograms — Technical & Visual Handoff
 
+> The repository has since been split: `index.html`, `src/` and `assets/` are in
+> `web/`, `widget/` is `desktop/`, and `render.html` and the renderer's audio data
+> are in `tools/`. Paths below are the old ones.
+
 > This handoff records the original render and tuning. The current dialogue animation and artwork are described in [README.md](README.md).
 
 ## 1. What this project is

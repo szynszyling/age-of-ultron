@@ -24,7 +24,7 @@ const out = process.argv[4] || '/tmp/opencode/still.jpg';
 const warm = process.argv[5] !== undefined ? parseFloat(process.argv[5]) : 1.0;
 const raw = PRESETS[preset] || JSON.parse(preset);
 
-const cdp = await openPage('file://' + path.join(ROOT, 'src/render.html'));
+const cdp = await openPage('file://' + path.join(ROOT, 'tools/render.html'));
 try {
   const info = await cdp.eval(`JSON.stringify(window.preview(${t}, ${JSON.stringify(raw)}, ${warm}))`);
   const dataUrl = await cdp.eval(`window.stageCanvas.toDataURL('image/jpeg', 0.93)`);

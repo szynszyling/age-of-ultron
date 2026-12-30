@@ -1,7 +1,7 @@
 /* ============================================================================
    render_video.mjs — deterministic offline renderer.
 
-   Drives src/render.html in headless Chromium over CDP (hardware WebGL2),
+   Drives tools/render.html in headless Chromium over CDP (hardware WebGL2),
    grabs each frame as PNG and pipes it straight into ffmpeg.
 
    Usage:
@@ -34,8 +34,8 @@ for (const a of args.slice(2)) {
 const FPS = parseInt(flags.fps || '60', 10);
 const CRF = flags.crf || process.env.CRF || '15';
 const X264_PRESET = flags.preset || process.env.PRESET || 'slow';
-const AUDIO = mode === 'idle' ? null : path.join(ROOT, 'assets', 'demo-audio.wav');
-const FEATURES_PATH = path.join(ROOT, 'assets', 'audio-features-60fps.json');
+const AUDIO = mode === 'idle' ? null : path.join(ROOT, 'tools', 'data', 'demo-audio.wav');
+const FEATURES_PATH = path.join(ROOT, 'tools', 'data', 'audio-features-60fps.json');
 const CREDIT = 'Unofficial fan project. Jarvis and Ultron designs belong to Marvel / Disney.';
 
 let frames;
@@ -100,7 +100,7 @@ function writeFrame(buf) {
 }
 
 // ---- headless page ----------------------------------------------------------
-const cdp = await openPage('file://' + path.join(ROOT, 'src/render.html'), {
+const cdp = await openPage('file://' + path.join(ROOT, 'tools/render.html'), {
   port: parseInt(process.env.CHROME_PORT || '9222', 10),
 });
 const startedAt = Date.now();

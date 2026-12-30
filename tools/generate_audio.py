@@ -16,9 +16,11 @@ DUR = 36.0
 N = int(SR * DUR)
 TWO_PI = 2.0 * np.pi
 TTS_DIR = ROOT / "work" / "tts"
-ASSETS = ROOT / "assets"
+ASSETS = ROOT / "web" / "assets"      # what the page plays
+DATA = ROOT / "tools" / "data"        # what only the renderer reads
 TTS_DIR.mkdir(parents=True, exist_ok=True)
 ASSETS.mkdir(parents=True, exist_ok=True)
+DATA.mkdir(parents=True, exist_ok=True)
 
 def find_edge_tts() -> str:
     for candidate in (
@@ -238,7 +240,7 @@ def main() -> None:
     mix *= norm
     print(f"master peak pre={peak:.3f} post={np.max(np.abs(mix)):.3f} rms={np.sqrt(np.mean(mix**2)):.4f} peak_norm={norm:.3f}")
 
-    wav_path = ASSETS / "demo-audio.wav"
+    wav_path = DATA / "demo-audio.wav"
     mp3_path = ASSETS / "demo-audio.mp3"
     write_wav(wav_path, mix)
     run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", str(wav_path), "-c:a", "libmp3lame", "-b:a", "256k", str(mp3_path)])

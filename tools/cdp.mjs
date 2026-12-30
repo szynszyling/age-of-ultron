@@ -92,12 +92,12 @@ export async function openPage(url, opts = {}) {
   cdp.errors = errors;
   // Local file URLs give WebGL images opaque origins. Serve the render
   // stage and its maps together, then release the port once both are on GPU.
-  if (url.startsWith('file:') && url.endsWith('/src/render.html')) {
+  if (url.startsWith('file:') && url.endsWith('/tools/render.html')) {
     const server = createServer();
     server.listen(0, '127.0.0.1');
     try {
       await once(server, 'listening');
-      await cdp.navigate('http://127.0.0.1:' + server.address().port + '/src/render.html');
+      await cdp.navigate('http://127.0.0.1:' + server.address().port + '/tools/render.html');
       if (!await cdp.eval('Boolean(window.engine)')) {
         throw new Error(errors.join('\n') || 'Render stage failed to load');
       }

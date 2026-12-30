@@ -10,8 +10,8 @@ const outDir = process.argv[2] || '/tmp/opencode/preview';
 const times = (process.argv[3] || '3.2,4.2,8.2,13.2,18.5,23.4,26.9,31.5,33.0,35.5').split(',').map(Number).sort((a,b)=>a-b);
 const q = parseFloat(process.argv[4] || '0.9');
 fs.mkdirSync(outDir, { recursive: true });
-const feat = JSON.parse(fs.readFileSync(path.join(ROOT, 'assets/audio-features-60fps.json'), 'utf8'));
-const cdp = await openPage('file://' + path.join(ROOT, 'src/render.html'));
+const feat = JSON.parse(fs.readFileSync(path.join(ROOT, 'tools/data/audio-features-60fps.json'), 'utf8'));
+const cdp = await openPage('file://' + path.join(ROOT, 'tools/render.html'));
 try {
   await cdp.eval('window.__feat = ' + JSON.stringify(feat) + '; true');
   let ti = 0;

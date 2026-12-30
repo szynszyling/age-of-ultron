@@ -17,6 +17,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const WEB = path.join(ROOT, 'web');        // the page; the render tools serve ROOT
 const PORT = Number(process.argv[2] || process.env.PORT || 8080);
 const HOST = process.argv[3] || '127.0.0.1';
 
@@ -53,7 +54,7 @@ function send(res, status, headers, body) {
   else res.end(body);
 }
 
-function serveFile(req, res) {
+function serveFile(root, req, res) {
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     send(res, 405, { 'Content-Type': 'text/plain', Allow: 'GET, HEAD' }, 'Method Not Allowed');
     return;
@@ -66,8 +67,8 @@ function serveFile(req, res) {
     return;
   }
   if (pathname.endsWith('/')) pathname += 'index.html';
-  const filePath = path.resolve(ROOT, '.' + pathname);
-  if (filePath !== ROOT && !filePath.startsWith(ROOT + path.sep)) {
+  const filePath = path.resolve(root, '.' + pathname);
+  if (filePath !== root && !filePath.startsWith(root + path.sep)) {
     send(res, 403, { 'Content-Type': 'text/plain' }, 'Forbidden');
     return;
   }
@@ -119,13 +120,13 @@ function serveFile(req, res) {
   });
 }
 
-export function createServer() {
-  return http.createServer(serveFile);
+export function createServer(root = ROOT) {
+  return http.createServer((req, res) => serveFile(root, req, res));
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  createServer().listen(PORT, HOST, () => {
+  createServer(WEB).listen(PORT, HOST, () => {
     console.log(`Jarvis / Ultron live: http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}/`);
-    console.log(`Serving ${ROOT}`);
+    console.log(`Serving ${WEB}`);
   });
 }

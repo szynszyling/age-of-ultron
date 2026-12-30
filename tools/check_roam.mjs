@@ -8,7 +8,7 @@ import { runInNewContext } from 'node:vm';
 
 const window = {};
 for (const name of ['gl-core', 'emission', 'detail', 'jarvis', 'ultron']) {
-  const file = new URL('../src/' + name + '.js', import.meta.url);
+  const file = new URL('../web/src/' + name + '.js', import.meta.url);
   runInNewContext(await readFile(file, 'utf8'), { window }, { filename: file.pathname });
 }
 const engine = { tAbs: 0 };

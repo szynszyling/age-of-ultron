@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Extract per-frame audio features for deterministic offline rendering.
 
-Output: assets/audio-features-60fps.json
+Output: tools/data/audio-features-60fps.json
   { fps, duration, frames: [ [amp,bass,mid,high,pitch,onset,centroid], ... ] }
 
 The browser demo computes the same signals live from an AnalyserNode / mic.
@@ -16,8 +16,8 @@ import sys
 import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent
-WAV = ROOT / "assets" / "demo-audio.wav"
-OUT = ROOT / "assets" / "audio-features-60fps.json"
+WAV = ROOT / "tools" / "data" / "demo-audio.wav"
+OUT = ROOT / "tools" / "data" / "audio-features-60fps.json"
 PLOT = ROOT / "work" / "audio_features.png"
 SR = 48000
 FPS = 60
