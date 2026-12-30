@@ -68,7 +68,6 @@
 
       this.emission = new global.EmissionPass(gl);
 
-      this.jarvisPitch = 0.5;          // of his voice; kept while he draws breath
       this.jarvisBursts = new global.Bursts(0x52494e47, { attack: 0.09, hold: 0.22, release: 0.28, gap: 0.17 });
       this.ultronSwell = 0;
       // Ultron's strands: how far they are out, and a clock that runs while he
@@ -93,6 +92,8 @@
       this.surge = 0; this.overexp = 0; this.energy = 0.10;
 
       // Seconds since each began to appear; null once he is simply there.
+      // what each is showing of the spectrum, lowest band first
+      this.spectrum = { jarvis: new Float32Array(32), ultron: new Float32Array(32) };
       this.arrival = { jarvis: null, ultron: null };
       this.leaving = { jarvis: false, ultron: false };     // then it runs backwards, to 0
 
@@ -181,7 +182,15 @@
       this.slowMid = this._approach(this.slowMid, rMid * jarvis, dt, 0.30);
       this.slowHigh = this._approach(this.slowHigh, rHigh * jarvis, dt, 0.28);
       this.pitch = this._approach(this.pitch, rPitch * jarvis, dt, 0.22);
-      if (jarvis && rAmp > 0.25) this.jarvisPitch = this._approach(this.jarvisPitch, clamp01(p0), dt, 0.09);
+      // The visualiser: each band leaps to what is heard and falls back quickly.
+      // Features without a spectrum (precomputed films) give it three broad bands.
+      for (const [name, speaks] of [['jarvis', jarvis], ['ultron', ultron]]) {
+        const shown = this.spectrum[name];
+        for (let i = 0; i < shown.length; i++) {
+          const heard = speaks*clamp01(raw.bands ? raw.bands[i] : i < 10 ? b0 : i < 23 ? m0 : h0);
+          shown[i] = this._approach(shown[i], heard, dt, heard > shown[i] ? 0.015 : 0.13);
+        }
+      }
       this.centroid = this._approach(this.centroid, rCent * ultron, dt, 0.24);
 
       // Ultron: fast attack, twitchy release

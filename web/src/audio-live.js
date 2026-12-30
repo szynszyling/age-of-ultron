@@ -16,6 +16,8 @@
   'use strict';
 
   const TWO_PI = Math.PI * 2;
+  // The spectrum as a visualiser shows it: bands spaced evenly by pitch.
+  const BANDS = 32, LOWEST = 40, HIGHEST = 12000;
 
   function clamp01(x) { return x < 0 ? 0 : x > 1 ? 1 : x; }
   function clamp(x, a, b) { return x < a ? a : x > b ? b : x; }
@@ -93,6 +95,37 @@
       this.fluxScale = 0.735;
       this.fixedFluxScale = 0; // if > 0, disable adaptation (used for parity tests)
       this.timeCopy = new Float32Array(N);
+      // where each band begins and ends, in (fractional) FFT bins
+      this.edges = Float64Array.from({ length: BANDS + 1 }, (_, i) =>
+        Math.min(this.half - 1, LOWEST * Math.pow(HIGHEST / LOWEST, i / BANDS) / this.binHz));
+      this.loudest = -30;                  // the strongest band lately, dB
+    }
+
+    /** 0..1 for each band, from the spectrum just transformed. */
+    _bands(rms, total) {
+      const re = this.re, im = this.im;
+      const P = (k) => re[k] * re[k] + im[k] * im[k];
+      const out = new Float32Array(BANDS);
+      let top = this.loudest - 0.12;       // falls away slowly after a loud moment
+      for (let i = 0; i < BANDS; i++) {
+        const lo = this.edges[i], hi = this.edges[i + 1], mid = 0.5 * (lo + hi);
+        let sum = 0;
+        if (hi - lo < 1) {                 // narrower than a bin: read between two
+          const k = Math.floor(mid);
+          sum = (P(k) + (P(k + 1) - P(k)) * (mid - k)) * (hi - lo);
+        } else {
+          for (let k = Math.floor(lo); k < hi; k++) sum += P(k) * (Math.min(hi, k + 1) - Math.max(lo, k));
+        }
+        // a little lift towards the treble, where music carries less
+        out[i] = 20 * Math.log10(rms * Math.sqrt(sum / total) + 1e-9) + 2 * Math.log2(mid * this.binHz / 500);
+        top = Math.max(top, out[i]);
+      }
+      this.loudest = Math.max(-30, top);
+      for (let i = 0; i < BANDS; i++) {
+        const level = clamp01((out[i] - this.loudest + 30) / 30) * smoothstep(-66, -56, out[i]);
+        out[i] = Math.pow(level, 1.5);
+      }
+      return out;
     }
 
     _fft() {
@@ -227,6 +260,7 @@
       return {
         amp: rawAmp, bass: rawBass, mid: rawMid, high: rawHigh,
         pitch: rawPitch, onset: rawOnset, centroid: centroidN,
+        bands: this._bands(rms, etot),
         _dbg: { db, bassDb, midDb, highDb, centroid, f0Hz, conf, flux, fscale, fluxN },
       };
     }

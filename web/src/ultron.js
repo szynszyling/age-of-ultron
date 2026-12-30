@@ -1735,11 +1735,17 @@ vec3 drawnUp(vec3 p, out float held) {
   return normalize(d + gather)*far;
 }
 // Nearer parts read a little brighter.
-uniform float uFlare;        // how loud, syllable by syllable
-uniform float uFlareAt;      // height on screen of the flare: -1 bottom, 1 top
-float flareZone(vec3 way) {
-  float off = (-view(way).y - uFlareAt)/0.36;
-  return exp(-off*off);
+// The visualiser. Each direction on screen has its own frequency, bass at the
+// bottom and treble at the top, the same either side; this is how loud it is,
+// in bars, and only toward the outline, where a bar can be seen to stand out.
+uniform vec4 uBands[8];      // the spectrum, lowest first
+float bandAt(vec3 way) {
+  vec3 v = view(way);
+  float turn = clamp(atan(abs(v.x), v.y)/3.14159265*32.0, 0.0, 31.999);
+  int i = int(turn);
+  float across = fract(turn);
+  float bar = smoothstep(0.0, 0.2, across)*smoothstep(1.0, 0.8, across);
+  return uBands[i/4][i%4]*(0.08 + 0.92*bar)*smoothstep(0.3, 0.95, length(v.xy));
 }
 float nearness(vec3 q) { return mix(0.62, 1.16, smoothstep(-330.0, 330.0, q.z)); }
 // 0 over the middle of the rose, 1 out on its outline.
@@ -1982,7 +1988,7 @@ void main() {
   vec3 a = aA, b = aB;
   bool lip = kind == 8;
   if (lip) kind = 5;
-  float circling = 0.0;
+  float circling = 0.0, loud = 0.0;
   if (kind == 7) {           // a dash of dust, still pointing away from the core
     vec3 way = normalize(aAt.xyz + aVel.xyz*uLead);
     circling = ringGlow(way);
@@ -1991,8 +1997,10 @@ void main() {
     float reach = 0.5*(length(b) - length(a));
     a = way*(far - reach);
     b = way*(far + reach);
-    float zone = flareZone(way);
-    b += way*uFlare*(2.0*reach*(0.1 + 4.0*zone) + 22.0*zone);
+    loud = bandAt(way);
+    float out_ = loud*(8.0 + 140.0*fract(seed*13.7));
+    a += way*out_;
+    b += way*(out_ + loud*40.0);
   } else if (kind == 6) {    // trash round the core, bobbing
     vec3 bob = normalize(0.5*(a + b) - NEXUS)*4.0*sin(uPhase*(1.0 + floor(seed*3.0)) + seed*40.0);
     a += bob; b += bob;
@@ -2173,7 +2181,7 @@ void main() {
         : 1.0 + 1.4*exp(-(u - 0.25)/0.16);
     } else if (kind == 7) shown *= smoothstep(8.0, 40.0, aAt.w);    // dust not yet shot
   }
-  vEnergy *= shown;
+  vEnergy *= shown*(1.0 + 2.5*loud);
   vStream *= shown;
   gl_Position = clip(pos);
   if (((uOff >> int(aPart + 0.5)) & 1) != 0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);   // switched off
@@ -2247,11 +2255,12 @@ void main() {
   vec3 at = aPos.xyz;
   float mark = aLook.y;
   vec3 home = aPos.xyz;
-  float ring = 0.0;
+  float ring = 0.0, loud = 0.0;
   vec2 born = uBorn[mark > 1.5 ? ${PART.dust} : int(aPart + 0.5)];
   if (mark > 1.5) {                  // dust
     vec3 way = normalize(aAt.xyz + aVel.xyz*uLead);
-    float out_ = uFlare*flareZone(way)*(20.0 + 55.0*fract(seed*13.7));
+    loud = bandAt(way);
+    float out_ = loud*(8.0 + 160.0*fract(seed*13.7));      // filling the bar to its tip
     ring = ringGlow(way);
     float far = aAt.w;
     if (uBornAt >= 0.0) born.y *= smoothstep(8.0, 40.0, far);    // dust not yet shot
@@ -2267,13 +2276,13 @@ void main() {
     }
   }
   vec3 q = view(breathe(crowned(at, aPart))*born.x);
-  float size = aPos.w*depthScale(q)*uCam.z*(1.0 + 0.55*ring);
+  float size = aPos.w*depthScale(q)*uCam.z*(1.0 + 0.55*ring + 0.9*loud);
   float blink = 0.66 + 0.34*sin(uPhase*(2.0 + floor(fract(seed*7.0)*7.0)) + seed*90.0);
   vAt = corner;
   vSquare = max(mark, 0.0);          // the marks below zero are round specks
   vec2 shape = mark > 0.5 ? vec2(1.25, 0.8) : vec2(1.0);
   vEnergy = aColor.rgb*aColor.a*blink*nearness(q)*surge(home)*uGain*min(1.0, size*size/2.2)*(1.0 + 0.2*uTalk)
-    *(aLook.y < -0.5 ? roseGlow() : 1.0)*(1.0 + 1.8*ring)*born.y;
+    *(aLook.y < -0.5 ? roseGlow() : 1.0)*(1.0 + 1.8*ring)*(1.0 + 3.0*loud)*born.y;
   gl_Position = clip(screen(q) + corner*shape*max(size, 1.5)*0.75);
   if (((uOff >> int(aPart + 0.5)) & 1) != 0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);   // switched off
 }`;
@@ -2593,7 +2602,7 @@ ${TINT}void main() {
     constructor(gl, model) {
       this.gl = gl;
       const uniforms = ['uRes', 'uCam', 'uModel', 'uRotation', 'uTilt', 'uPhase', 'uTalk', 'uGain', 'uNoise',
-        'uWin', 'uWinAt', 'uShape', 'uDouble', 'uLayer', 'uBend', 'uOut', 'uTone', 'uSnap', 'uRipple', 'uLead', 'uFlare', 'uFlareAt', 'uOff',
+        'uWin', 'uWinAt', 'uShape', 'uDouble', 'uLayer', 'uBend', 'uOut', 'uTone', 'uSnap', 'uRipple', 'uLead', 'uBands', 'uOff',
         'uCrown', 'uClench', 'uRecall', 'uThinkClock', 'uShuffle', 'uStep', 'uRing', 'uTug', 'uTurn', 'uSprout', 'uDive', 'uBorn', 'uRoots', 'uTip', 'uBornAt', 'uSuck'];
       this.windows = new Float32Array(12*PANELS);
       this.shapes = new Float32Array(12*PANELS);
@@ -2773,8 +2782,7 @@ ${TINT}void main() {
         gl.uniform1f(u.uThinkClock, mind.clock);
         gl.uniform1f(u.uShuffle, think.shuffle);
         gl.uniform1f(u.uStep, mind.clock*2.4);
-        gl.uniform1f(u.uFlare, engine.fastAmp);
-        gl.uniform1f(u.uFlareAt, -0.9 + 1.8*Math.max(0, Math.min(1, ((engine.ultronPitch ?? 0.64) - 0.50)/0.28)));
+        gl.uniform4fv(u.uBands, engine.spectrum.ultron);
         gl.uniform1i(u.uOff, model.off);
         // Thinking brings more strands out to fetch with.
         gl.uniform1f(u.uOut, Math.max(engine.weave ? engine.weave.out : 0, 0.65*engine.mind.ultron.w.recall));

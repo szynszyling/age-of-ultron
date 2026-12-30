@@ -680,6 +680,7 @@ window.addEventListener('load', function () {
       pitch: clamp01(f.pitch),
       onset: clamp01(f.onset * s),
       centroid: clamp01(f.centroid),
+      bands: f.bands && f.bands.map(v => clamp01(v * s)),
     };
     const speaker = state.mode === 'demo'
       ? HoloEngine.demoSpeakerAt(state.playing ? audio.audioEl?.currentTime : undefined)

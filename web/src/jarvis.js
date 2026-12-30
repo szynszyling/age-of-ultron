@@ -156,8 +156,6 @@
     }
     const PART = global.HoloDetail.PART;
     const on = part => !(model.off >> part & 1);      // layers the viewer left on
-    // Where on him the long spurs are: low voice at the bottom, high at the top.
-    model.spurAt = -0.9 + 1.8*Math.max(0, Math.min(1, ((engine.jarvisPitch ?? 0.5) - 0.40)/0.42));
     const project = (a,b,c) => view.project(a,b,c,scale,1720);
     const gold = (ax,ay,bx,by,width,light) =>
       ribbons.addSeg(x+ax,y+ay,x+bx,y+by,width,width,1,0.435,0.083,light);
@@ -200,9 +198,11 @@
       let qz = groups[o+2]*px + groups[o+5]*py + groups[o+8]*pz;
       if (item.spur) {       // as the shader moves the tip of its spur
         const m = view.matrix, d = Math.hypot(qx, qy, qz);
-        const height = -(m[1]*qx + m[4]*qy + m[7]*qz)/d;
-        const zone = Math.exp(-(((height - model.spurAt)/0.36)**2));
-        const k = 1 + voice*(item.spur*(0.1 + 3.4*zone) + 16*zone)/d;
+        const sx = (m[0]*qx + m[3]*qy + m[6]*qz)/d, sy = (m[1]*qx + m[4]*qy + m[7]*qz)/d;
+        const turn = Math.min(31.999, Math.atan2(Math.abs(sx), sy)/Math.PI*32), across = turn % 1;
+        const rim = over(Math.hypot(sx, sy), 0.45, 0.95);
+        const loud = (engine.spectrum?.jarvis[turn | 0] ?? 0)*(0.2 + 0.8*over(across, 0, 0.2)*(1 - over(across, 0.8, 1)))*rim;
+        const k = 1 + loud*(item.spur*1.5 + 70)/d;
         qx *= k; qy *= k; qz *= k;
       }
       const len = Math.hypot(qx, qy, qz);

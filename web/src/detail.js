@@ -259,6 +259,15 @@
       if (random() < 0.16) sparks.push({ p: tip, group: i % 2, size: between(2.6, 5), phase: random()*TAU, rate: 4, gain: 1, spur: length });
     }
 
+    // The visualiser's bars: nothing at all until there is sound to stand up.
+    // They draw on a generator of their own, so that the rest stays as it was.
+    const bar = mulberry32(0x42415253);
+    for (let i = 0; i < 900; i++) {
+      const y = 1 - (i + 0.5)/450, ring = Math.sqrt(1 - y*y), a = i*2.399963;
+      const from = 192 + 18*bar(), root = [ring*Math.cos(a)*from, y*from, ring*Math.sin(a)*from];
+      wires.push(...root, ...root, 1.7, 0.55, i % 2, bar(), 0, 0, 0, -3);
+    }
+
     done(PART.spurs);
 
     // Long glowing currents that sweep over the surface.
@@ -351,16 +360,21 @@ layout(location = 4) in float aPart;
 uniform int uOff;
 uniform float uGain;
 uniform float uVoice;
-uniform float uSpurAt;       // height of the long spurs: -1 bottom, 1 top
+uniform vec4 uBands[8];      // the spectrum, lowest first
 uniform float uBorn;         // appearing: seconds since he began; below 0, he is there
 uniform float uIntake;       // thinking: rings of light drawn in to the core
 uniform vec4 uWave, uWaveGain;
 ${COMMON}
-// How much further a spur stands out, by where it is on screen just now.
-float grow(vec3 root, float len) {
-  float height = -(uRotation*normalize(root)).y;
-  float zone = exp(-pow((height - uSpurAt)/0.36, 2.0));
-  return uVoice*(len*(0.1 + 3.4*zone) + 16.0*zone);
+// The visualiser. Each direction on screen has its own frequency, bass at the
+// bottom and treble at the top, the same either side; this is how loud it is,
+// in bars, and only toward the outline, where a bar can be seen to stand out.
+float bandAt(vec3 way) {
+  vec3 v = uRotation*way;
+  float turn = clamp(atan(abs(v.x), v.y)/3.14159265*32.0, 0.0, 31.999);
+  int i = int(turn);
+  float across = fract(turn);
+  float bar = smoothstep(0.0, 0.2, across)*smoothstep(1.0, 0.8, across);
+  return uBands[i/4][i%4]*(0.2 + 0.8*bar)*smoothstep(0.45, 0.95, length(v.xy));
 }
 out float vAcross;
 out float vAlong;
@@ -371,11 +385,16 @@ void main() {
   float end = float(gl_VertexID >> 1);
   mat3 layer = uGroup[int(aStyle.z + 0.5)];
   vec3 a = aA, b = aB;
-  if (aFlow.w < -1.5) {             // rides out on the tip of its spur
-    vec3 step_ = normalize(aA)*grow(layer*aA, aFlow.x);
+  float loud = 0.0, shownBar = 1.0;
+  if (aFlow.w < -0.5) loud = bandAt(normalize(layer*aA));
+  if (aFlow.w < -2.5) {             // a bar of the visualiser
+    b += normalize(aA)*loud*105.0;
+    shownBar = smoothstep(0.02, 0.3, loud);
+  } else if (aFlow.w < -1.5) {      // rides out on the tip of its spur
+    vec3 step_ = normalize(aA)*loud*(aFlow.x*1.5 + 70.0);
     a += step_; b += step_;
   } else if (aFlow.w < -0.5) {
-    b += normalize(aA)*grow(layer*aA, length(aB - aA));
+    b += normalize(aA)*loud*(length(aB - aA)*1.5 + 70.0);
   }
   vec3 middle = layer*(0.5*(a + b));
   float coming = 1.0;              // appearing: from the outside inwards, each line drawn out
@@ -391,7 +410,7 @@ void main() {
   vec2 d = p1.xy - p0.xy;
   float len = length(d);
   vec2 dir = len > 0.0001 ? d/len : vec2(1.0, 0.0);
-  float w = max(aStyle.x*p.w, 0.02);
+  float w = max(aStyle.x*p.w*(1.0 + 0.8*loud), 0.02);
   // Run a line past its ends by about half a width so joints stay closed.
   vec2 pos = p.xy + dir*(end*2.0 - 1.0)*min(w*0.6, len*0.5) + vec2(-dir.y, dir.x)*side*w*4.5;
   vAcross = side*4.5;
@@ -405,7 +424,7 @@ void main() {
     vec4 off = (vec4(length(middle)) - uWave)/13.0;
     vLight *= mix(1.0, 0.62 + 4.2*dot(exp(-off*off), uWaveGain), uIntake);
   }
-  vLight *= coming;
+  vLight *= coming*(1.0 + 2.0*loud)*shownBar;
   vAlong = end < 0.5 ? aFlow.x : aFlow.y;
   vFlow = vec2(aFlow.z*uPhase, max(aFlow.w, 0.0));
   gl_Position = clip(pos);
@@ -463,7 +482,7 @@ void main() {
     constructor(gl, jarvis) {
       this.gl = gl;
       const uniforms = ['uRes', 'uCam', 'uModel', 'uRotation', 'uGroup', 'uBurst', 'uReach', 'uPhase',
-        'uPivot', 'uGain', 'uVoice', 'uSpurAt', 'uOff', 'uIntake', 'uWave', 'uWaveGain', 'uBorn'];
+        'uPivot', 'uGain', 'uVoice', 'uBands', 'uOff', 'uIntake', 'uWave', 'uWaveGain', 'uBorn'];
       this.wire = global.HoloGL.makeProgram(gl, WIRE_FS, WIRE_VS, uniforms);
       this.sheet = global.HoloGL.makeProgram(gl, SHEET_FS, SHEET_VS, uniforms);
       this.identity = new Float32Array(72);
@@ -526,7 +545,7 @@ void main() {
       let u = this._pose(this.wire, engine, camera, J, 1720, 0, J.groups, J.burst, J.reach, phase);
       gl.uniform1f(u.uGain, 0.62*gain);
       gl.uniform1f(u.uVoice, voice);
-      gl.uniform1f(u.uSpurAt, J.spurAt || 0);
+      gl.uniform4fv(u.uBands, engine.spectrum.jarvis);
       const mind = engine.mind.jarvis, radii = [-99, -99, -99, -99], gains = [0, 0, 0, 0];
       mind.kicks.slice(-4).forEach((kick, i) => {
         radii[i] = 225 - 250*kick.age;

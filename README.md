@@ -21,7 +21,13 @@ draw with it too, so a change there changes all of them.
 
 ## How the characters respond
 
-Both characters read the same seven live features — **amplitude, bass, mid,
+**The spectrum.** Jarvis's spurs and Ultron's dust are a visualiser. The sound is
+split into 32 bands evenly spaced by pitch, 40 Hz to 12 kHz, and each direction
+on screen has one: bass at the bottom, treble at the top, the same on both
+sides. Toward his outline they jump out in bars as far as their band is loud,
+quickly, and fall back a little slower. In silence there is nothing of it.
+
+Both characters also read the same seven live features — **amplitude, bass, mid,
 high, pitch, onset (transient), spectral centroid** — extracted from the audio
 stream in `web/src/audio-live.js` with a 2048-sample FFT at the AudioContext sample
 rate. The extractor mirrors the offline analyzer (`tools/analyze_audio.py`):
@@ -40,8 +46,7 @@ gates the noise floor and then applies two different personalities:
   ringed core.
 * Around them is a shell of layered circuit plates, slanted girders, sliding
   ladder belts, flat decks and short spurs, each layer turning at its own pace.
-  While Jarvis speaks a zone of long spurs rides with the pitch of his voice:
-  low at the bottom, high at the top.
+  To sound, the spurs and many more bars, unseen in silence, show the spectrum.
 * A suspended core follows syllables with a 45 ms rise and 140 ms release.
   Pitch tips the diagonal filaments. Speaking also moves the ends of the bands.
 
@@ -59,7 +64,7 @@ gates the noise floor and then applies two different personalities:
 | 8 | Decks | the flat level plates slung across him |
 | 9 | Currents | long soft sweeps of light over the surface |
 | 10 | Rings | the two bright half-rings; the parts that come out are "pieces" |
-| 11 | Spurs | little spikes off the outer edge, which grow when he speaks |
+| 11 | Spurs | little spikes off the outer edge, which show the spectrum of what is heard |
 | H | Haze | the faint soft glow under it all, from the recording |
 
 "Shell" means layers 5 to 9 together.
@@ -114,8 +119,7 @@ Switches reset on reload.
 * Outside the rose, broken polygon plates with a deep blue limb,
   fine particles and strings of dots. The lower half is a fainter, turned
   mirror of the upper.
-* While he speaks a band of the dust flares outward and rides with the pitch of
-  his voice: low at the bottom, high at the top, further the louder.
+* To sound, the dust shows the spectrum, shooting out in bars round his outline.
 * While Ultron speaks, the whole model expands, the bricks stand further out
   and the currents quicken.
 * The built-in demo routes each line to its speaker. The file and microphone
