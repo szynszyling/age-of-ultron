@@ -39,8 +39,15 @@
     }
   }
 
+  // What he listens to: the latest window of sound main.js has passed on.
+  const hearing = new HoloAudioLive.LiveFeatureExtractor(48000, 2048);
+  let heard = null, heardAt = 0;
+  const listened = () => heard && performance.now() - heardAt < 200
+    ? hearing.process(heard) : HoloAudioLive.zeroFeatures();
+
   desk.onCommand(command => {
     switch (command.type) {
+      case 'heard': heard = command.samples; heardAt = performance.now(); break;
       case 'show':
         hiding = false;
         if (visible && command.who !== engine.solo) { coming = command.who; engine.disappear(); break; }
@@ -81,7 +88,8 @@
     if (!visible || now - last < 1000/fps - 4) return;
     const dt = Math.min(0.1, (now - last)/1000);
     last = now;
-    engine.step(dt, audio.read(), undefined, engine.solo);
+    // His own voice comes before anything he is listening to.
+    engine.step(dt, playing ? audio.read() : listened(), undefined, engine.solo);
     drawn++;
     // The empty picture is on the canvas once he has gone: now act on it.
     if (engine.gone(engine.solo)) {

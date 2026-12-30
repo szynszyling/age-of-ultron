@@ -18,6 +18,8 @@ holo think [off]         start or stop thinking
 holo thought             one beat: call it for each chunk of reasoning
 holo say FILE            play speech (wav, mp3, ogg...) and let him speak it
 holo stop                stop speaking and thinking
+holo listen              what there is to listen to
+holo listen NAME         move to an app (firefox...), "everything", "mic" or "off"
 holo hide | show         he disappears and is put away; brings him back
 holo appear              play his appearing again
 holo status | quit
@@ -38,7 +40,8 @@ async function stop() {
 
 async function main() {
   const args = process.argv.slice(2), dgpu = args.includes('--dgpu');
-  const [command, value] = args.filter(arg => arg !== '--dgpu');
+  const [command, ...rest] = args.filter(arg => arg !== '--dgpu');
+  const value = rest.join(' ');
   switch (command) {
     case 'start': {
       if (await running()) {
@@ -63,6 +66,15 @@ async function main() {
     case 'think': return void await call('POST', '/think?on=' + (value === 'off' ? 0 : 1));
     case 'say': return void await call('POST', '/say', fs.readFileSync(value));
     case 'quit': return void await stop();
+    case 'listen': {
+      if (value) return void await call('POST', '/listen?to=' + encodeURIComponent(value));
+      const found = await call('GET', '/sources');
+      console.log('listening to: ' + found.listening);
+      for (const { app, playing } of found.apps) console.log(`  ${app}   (${playing.join('; ')})`);
+      console.log('  everything, off');
+      for (const mic of found.microphones) console.log('  microphone: ' + mic);
+      return;
+    }
     case 'thought': case 'appear': case 'stop': case 'hide': return void await call('POST', '/' + command);
     case 'status': return console.log(JSON.stringify(await call('GET', '/state')));
     default: process.stdout.write(HELP);

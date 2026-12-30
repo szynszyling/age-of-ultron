@@ -1927,7 +1927,10 @@ out float vCore;
 out vec3 vEnergy;
 out vec4 vData;      // along the arm, channel and strand, offset, packet width
 out vec3 vStream;    // the light of the data running in it
-uniform vec4 uEnds[${STRANDS*PANELS}];   // where each strand lands; w: plugged in, plus a spark
+// In a block of its own: phones may allow a shader only 256 loose uniforms.
+layout(std140) uniform Ends {
+  vec4 uEnds[${STRANDS*PANELS}];   // where each strand lands; w: plugged in, plus a spark
+};
 uniform vec4 uTone[${STRANDS}];           // how the voice's pitch lights it, per panel
 uniform vec2 uSnap[2];                    // strands snapped loose: age (or -1), which lot
 uniform float uOut;                      // how far the speaking strands are out
@@ -2590,7 +2593,7 @@ ${TINT}void main() {
     constructor(gl, model) {
       this.gl = gl;
       const uniforms = ['uRes', 'uCam', 'uModel', 'uRotation', 'uTilt', 'uPhase', 'uTalk', 'uGain', 'uNoise',
-        'uWin', 'uWinAt', 'uShape', 'uDouble', 'uLayer', 'uBend', 'uEnds', 'uOut', 'uTone', 'uSnap', 'uRipple', 'uLead', 'uFlare', 'uFlareAt', 'uOff',
+        'uWin', 'uWinAt', 'uShape', 'uDouble', 'uLayer', 'uBend', 'uOut', 'uTone', 'uSnap', 'uRipple', 'uLead', 'uFlare', 'uFlareAt', 'uOff',
         'uCrown', 'uClench', 'uRecall', 'uThinkClock', 'uShuffle', 'uStep', 'uRing', 'uTug', 'uTurn', 'uSprout', 'uDive', 'uBorn', 'uRoots', 'uTip', 'uBornAt', 'uSuck'];
       this.windows = new Float32Array(12*PANELS);
       this.shapes = new Float32Array(12*PANELS);
@@ -2613,6 +2616,10 @@ ${TINT}void main() {
       const program = (fs, vs) => global.HoloGL.makeProgram(gl, fs, vs, uniforms);
       this.mesh = program(MESH_FS, MESH_VS);
       this.line = program(LINE_FS, LINE_VS);
+      gl.uniformBlockBinding(this.line.program, gl.getUniformBlockIndex(this.line.program, 'Ends'), 0);
+      this.endsBuffer = gl.createBuffer();
+      gl.bindBuffer(gl.UNIFORM_BUFFER, this.endsBuffer);
+      gl.bufferData(gl.UNIFORM_BUFFER, this.ends.byteLength, gl.DYNAMIC_DRAW);
       this.dot = program(DOT_FS, DOT_VS);
       this.block = program(BLOCK_FS, BLOCK_VS);
       this.scaffold = program(LINE_FS, DECOR_VS);
@@ -2727,6 +2734,8 @@ ${TINT}void main() {
       }, vortex, this.holds, born, engine.leaving?.ultron);
       this.snaps.set([-1, 0, -1, 0]);
       (engine.weave ? engine.weave.snaps.slice(-2) : []).forEach((snap, i) => this.snaps.set([snap.age, snap.seed], i*2));
+      gl.bindBufferBase(gl.UNIFORM_BUFFER, 0, this.endsBuffer);
+      gl.bufferSubData(gl.UNIFORM_BUFFER, 0, this.ends);
       const use = shader => {
         const u = shader.u;
         gl.useProgram(shader.program);
@@ -2749,7 +2758,6 @@ ${TINT}void main() {
         gl.uniform1f(u.uBornAt, born ?? -1);
         gl.uniform1f(u.uSuck, suck);
         gl.uniform3fv(u.uBend, this.bends);
-        gl.uniform4fv(u.uEnds, this.ends);
         gl.uniform4fv(u.uTone, this.tones);
         gl.uniform2fv(u.uSnap, this.snaps);
         gl.uniform4fv(u.uRipple, this.drops);

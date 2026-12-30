@@ -6,6 +6,7 @@ const { app, BrowserWindow, Menu, Tray, ipcMain, nativeImage, screen } = require
 const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
+const { Ear } = require('./listen');
 
 const PORT = Number(process.env.HOLO_PORT) || 8765;
 // Screen pixels to a unit of the stage, the same for both, so that each has his
@@ -21,7 +22,7 @@ app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 if (!app.requestSingleInstanceLock()) app.quit();
 
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
-let settings = { who: 'jarvis', size: 'Medium', clickThrough: true, backdrop: false, fps: 30, at: null };
+let settings = { who: 'jarvis', size: 'Medium', clickThrough: true, backdrop: false, fps: 30, at: null, listen: null };
 let win = null, tray = null, thinking = false, speaking = false, hidden = false, rate = 0;
 let away = null, quitting = false;     // away: waiting for him to finish leaving
 let shown = null;                      // who the window is sized for
@@ -76,9 +77,23 @@ function open() {
   win.webContents.on('render-process-gone', (_, details) => console.error('page gone:', details.reason));
 }
 
+// What he hears, and so moves to.
+const ear = new Ear({
+  send: samples => send({ type: 'heard', samples }),
+  changed: () => refresh(),
+  own: () => app.getAppMetrics().map(metric => metric.pid),
+});
+
+function listen(choice) {
+  settings.listen = choice; save();
+  ear.choose(choice).then(refresh);
+  refresh();
+}
+
 function choose(who) {
   settings.who = who; hidden = false; save();
   stay();
+  ear.sleep(false);
   send({ type: 'show', who });
   win.showInactive();
   refresh();
@@ -95,7 +110,7 @@ function left() {
   if (!away) return;
   clearTimeout(away);
   away = null;
-  if (quitting) app.quit(); else if (hidden) win.hide();
+  if (quitting) app.quit(); else if (hidden) { win.hide(); ear.sleep(true); }
 }
 
 function stay() {
@@ -107,7 +122,7 @@ function setHidden(value) {
   if (quitting) return;
   const was = hidden;
   hidden = value;
-  if (!hidden) { stay(); win.showInactive(); }
+  if (!hidden) { stay(); ear.sleep(false); win.showInactive(); }
   else if (!was) away = setTimeout(left, 7000);
   send({ type: 'visible', on: !hidden });
   refresh();
@@ -141,6 +156,7 @@ function refresh() {
       { label, type: 'radio', checked: settings.who === who, click: () => choose(who) })),
     { type: 'separator' },
     { label: 'Thinking', type: 'checkbox', checked: thinking, click: item => setThinking(item.checked) },
+    { label: 'Listen to', submenu: ear.menu(listen) },
     { type: 'separator' },
     { label: 'Size', submenu: Object.keys(SCALES).map(name => (
       { label: name === 'Medium' ? 'Medium (as in the browser)' : name, type: 'radio',
@@ -183,8 +199,13 @@ function serve() {
     };
     if (request.headers.origin || !hosts.includes(request.headers.host)) return reply(403, { error: 'refused' });
     const url = new URL(request.url, 'http://127.0.0.1');
-    const state = () => ({ who: settings.who, thinking, speaking, hidden, fps: hidden ? 0 : rate, dgpu: !!process.env.HOLO_DGPU, bounds: win.getBounds() });
+    const state = () => ({ who: settings.who, thinking, speaking, hidden, listening: ear.name(), fps: hidden ? 0 : rate, dgpu: !!process.env.HOLO_DGPU, bounds: win.getBounds() });
     if (request.method === 'GET' && url.pathname === '/state') return reply(200, state());
+    if (request.method === 'GET' && url.pathname === '/sources') {
+      return void ear.refresh().then(() => reply(200, { listening: ear.name(),
+        apps: ear.found.apps.map(a => ({ app: a.app, playing: a.streams.map(s => s.media) })),
+        microphones: ear.found.mics.map(m => m.label) }));
+    }
     if (request.method !== 'POST') return reply(405, { error: 'use POST' });
     const chunks = [];
     let size = 0;
@@ -211,6 +232,13 @@ function serve() {
           send({ type: 'say', audio: Buffer.concat(chunks) });
           break;
         case '/stop': send({ type: 'stop' }); setThinking(false); break;
+        case '/listen':
+          ear.find(q.get('to') || '').then(choice => {
+            if (choice === undefined) return reply(400, { error: 'nothing by that name is playing (holo listen shows what is)' });
+            listen(choice);
+            reply(200, state());
+          }, error => reply(500, { error: error.message }));
+          return;
         case '/quit': reply(200, { ok: true }); quit(); return;
         default: return reply(404, { error: 'unknown' });
       }
@@ -228,5 +256,7 @@ app.whenReady().then(() => {
   tray.setToolTip('Jarvis / Ultron');
   refresh();
   serve();
+  ear.watch().then(() => ear.choose(settings.listen));
 });
+app.on('will-quit', () => ear.close());
 app.on('window-all-closed', () => app.quit());
