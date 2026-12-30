@@ -1,0 +1,184 @@
+/* The desktop widget: one hologram in the bottom right corner, over everything,
+ * driven from a tray icon or by the assistant over http://127.0.0.1:8765.
+ * Start it with `widget/holo start`. */
+'use strict';
+const { app, BrowserWindow, Menu, Tray, ipcMain, nativeImage, screen } = require('electron');
+const fs = require('node:fs');
+const http = require('node:http');
+const path = require('node:path');
+
+const PORT = Number(process.env.HOLO_PORT) || 8765;
+const SIZES = { Small: 320, Medium: 440, Large: 580 };
+const WHO = { jarvis: 'Jarvis', ultron: 'Ultron' };
+const MARGIN = 6;
+
+app.setName('holo-widget');
+// The assistant's voice plays without anyone having clicked the window.
+app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
+if (!app.requestSingleInstanceLock()) app.quit();
+
+const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
+let settings = { who: 'jarvis', size: 'Medium', clickThrough: true, backdrop: false, fps: 30, at: null };
+let win = null, tray = null, thinking = false, speaking = false, hidden = false, rate = 0;
+
+function save() {
+  try { fs.writeFileSync(settingsFile(), JSON.stringify(settings)); } catch (error) { console.error(error.message); }
+}
+
+function corner(size) {
+  const area = screen.getPrimaryDisplay().workArea;
+  return { x: area.x + area.width - size - MARGIN, y: area.y + area.height - size - MARGIN };
+}
+
+function place() {
+  const size = SIZES[settings.size];
+  const at = settings.at || corner(size);
+  win.setBounds({ x: at.x, y: at.y, width: size, height: size });
+}
+
+const send = command => { if (win && !win.isDestroyed()) win.webContents.send('command', command); };
+
+function open() {
+  const size = SIZES[settings.size], at = settings.at || corner(size);
+  win = new BrowserWindow({
+    x: at.x, y: at.y, width: size, height: size,
+    title: 'Holo', frame: false, transparent: true, hasShadow: false, resizable: false,
+    skipTaskbar: true, fullscreenable: false, show: false,
+    // On X11 an unfocusable window stays above the rest, on every desktop.
+    focusable: false, alwaysOnTop: true,
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), backgroundThrottling: false },
+  });
+  win.setAlwaysOnTop(true, 'screen-saver');
+  win.setIgnoreMouseEvents(settings.clickThrough);
+  win.loadFile(path.join(__dirname, 'widget.html'), { query: {
+    who: settings.who, size: String(size), fps: String(settings.fps), backdrop: settings.backdrop ? '1' : '0' } });
+  win.once('ready-to-show', () => { place(); if (!hidden) win.showInactive(); });
+  win.webContents.on('console-message', event => console.log('[page]', event.message));
+  win.webContents.on('render-process-gone', (_, details) => console.error('page gone:', details.reason));
+}
+
+function choose(who) {
+  settings.who = who; hidden = false; save();
+  send({ type: 'show', who });
+  win.showInactive();
+  refresh();
+}
+
+function setThinking(on) {
+  thinking = !!on;
+  send({ type: 'think', on: thinking });
+  refresh();
+}
+
+function setHidden(value) {
+  hidden = value;
+  if (hidden) win.hide(); else win.showInactive();
+  send({ type: 'visible', on: !hidden });
+  refresh();
+}
+
+// A new size or backdrop: simplest to build the window again.
+function rebuild() {
+  save();
+  const old = win;
+  open();
+  old.destroy();
+  if (thinking) win.webContents.once('did-finish-load', () => send({ type: 'think', on: true }));
+  refresh();
+}
+
+function refresh() {
+  if (!tray) return;
+  const icon = nativeImage.createFromPath(path.join(__dirname, 'tray-' + settings.who + '.png'));
+  tray.setImage(icon);
+  tray.setContextMenu(Menu.buildFromTemplate([
+    ...Object.entries(WHO).map(([who, label]) => (
+      { label, type: 'radio', checked: settings.who === who, click: () => choose(who) })),
+    { type: 'separator' },
+    { label: 'Thinking', type: 'checkbox', checked: thinking, click: item => setThinking(item.checked) },
+    { type: 'separator' },
+    { label: 'Size', submenu: Object.keys(SIZES).map(name => (
+      { label: name, type: 'radio', checked: settings.size === name,
+        click: () => { settings.size = name; settings.at = null; rebuild(); } })) },
+    { label: 'Smooth (60 fps)', type: 'checkbox', checked: settings.fps === 60,
+      click: item => { settings.fps = item.checked ? 60 : 30; save(); send({ type: 'fps', fps: settings.fps }); } },
+    { label: 'Dark backdrop', type: 'checkbox', checked: settings.backdrop,
+      click: item => { settings.backdrop = item.checked; save(); send({ type: 'backdrop', on: item.checked }); } },
+    { label: 'Click-through (off to drag it)', type: 'checkbox', checked: settings.clickThrough,
+      click: item => { settings.clickThrough = item.checked; win.setIgnoreMouseEvents(item.checked); save(); } },
+    { label: 'Back to the corner', click: () => { settings.at = null; save(); place(); } },
+    { label: hidden ? 'Show' : 'Hide', click: () => setHidden(!hidden) },
+    { type: 'separator' },
+    { label: 'Quit', click: () => app.quit() },
+  ]));
+}
+
+ipcMain.on('drag', (_, dx, dy) => {
+  if (settings.clickThrough) return;
+  const [x, y] = win.getPosition();
+  settings.at = { x: x + Math.round(dx), y: y + Math.round(dy) };
+  place();
+});
+ipcMain.on('dragged', save);
+ipcMain.on('speaking', (_, on) => { speaking = on; });
+ipcMain.on('rate', (_, fps) => { rate = fps; });
+
+// ---- the assistant's way in --------------------------------------------------
+// Local only. A web page open in a browser must not be able to drive it, so a
+// request that carries an Origin, or that was addressed to another name, is refused.
+function serve() {
+  const hosts = ['127.0.0.1:' + PORT, 'localhost:' + PORT];
+  const server = http.createServer((request, response) => {
+    const reply = (status, body) => {
+      response.writeHead(status, { 'Content-Type': 'application/json' });
+      response.end(JSON.stringify(body) + '\n');
+    };
+    if (request.headers.origin || !hosts.includes(request.headers.host)) return reply(403, { error: 'refused' });
+    const url = new URL(request.url, 'http://127.0.0.1');
+    const state = () => ({ who: settings.who, thinking, speaking, hidden, fps: hidden ? 0 : rate, dgpu: !!process.env.HOLO_DGPU, bounds: win.getBounds() });
+    if (request.method === 'GET' && url.pathname === '/state') return reply(200, state());
+    if (request.method !== 'POST') return reply(405, { error: 'use POST' });
+    const chunks = [];
+    let size = 0;
+    request.on('data', chunk => {
+      size += chunk.length;
+      if (size > 32e6) request.destroy(); else chunks.push(chunk);
+    });
+    request.on('end', () => {
+      const q = url.searchParams;
+      switch (url.pathname) {
+        case '/show':
+          if (q.has('who')) {
+            if (!WHO[q.get('who')]) return reply(400, { error: 'who is jarvis or ultron' });
+            choose(q.get('who'));
+          } else setHidden(false);
+          break;
+        case '/hide': setHidden(true); break;
+        case '/think': setThinking(q.get('on') !== '0'); break;
+        case '/thought': send({ type: 'thought' }); break;
+        case '/appear': send({ type: 'appear' }); break;
+        case '/say':
+          if (!size) return reply(400, { error: 'send the audio as the body' });
+          if (thinking) setThinking(false);      // he has his answer
+          send({ type: 'say', audio: Buffer.concat(chunks) });
+          break;
+        case '/stop': send({ type: 'stop' }); setThinking(false); break;
+        case '/quit': reply(200, { ok: true }); app.quit(); return;
+        default: return reply(404, { error: 'unknown' });
+      }
+      reply(200, state());
+    });
+  });
+  server.on('error', error => console.error('control port ' + PORT + ': ' + error.message));
+  server.listen(PORT, '127.0.0.1');
+}
+
+app.whenReady().then(() => {
+  try { Object.assign(settings, JSON.parse(fs.readFileSync(settingsFile(), 'utf8'))); } catch (_) { /* first run */ }
+  open();
+  tray = new Tray(nativeImage.createFromPath(path.join(__dirname, 'tray-' + settings.who + '.png')));
+  tray.setToolTip('Jarvis / Ultron');
+  refresh();
+  serve();
+});
+app.on('window-all-closed', () => app.quit());

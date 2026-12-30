@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Jarvis / Ultron — Voice-Reactive Neural Holograms</title>
+<meta name="description" content="Two golden Jarvis half-rings and a sprawling cyan Ultron web respond to speech in WebGL2. Unofficial fan project.">
+<meta name="author" content="Jarvis / Ultron hologram study">
+<meta name="theme-color" content="#03050a">
+<!--
+  Jarvis / Ultron — voice-reactive holographic neural networks.
+  Unofficial fan project. Jarvis and Ultron designs belong to Marvel / Disney.
+-->
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2303050a'/%3E%3Ccircle cx='25' cy='31' r='13' fill='%23ffb24a'/%3E%3Ccircle cx='42' cy='36' r='15' fill='none' stroke='%2358d9ff' stroke-width='4'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="src/styles.css">
+</head>
+<body>
+<div id="stageWrap">
+  <canvas id="stage" width="1920" height="1080" tabindex="0" aria-label="Jarvis on the left, Ultron on the right. Drag either to rotate, or press J or U and use the arrow keys. Press R to reset both."></canvas>
+</div>
+
+<div id="ui">
+  <header class="hud">
+    <div class="brand">
+      <div class="sigil" aria-hidden="true"></div>
+      <div>
+        <h1><span class="j">JARVIS</span><span class="slash">/</span><span class="u">ULTRON</span></h1>
+        <p>Drag either hologram to rotate</p>
+      </div>
+    </div>
+    <div class="hud-right">
+      <div class="meters" id="meters" aria-hidden="true" title="Live audio bands">
+        <div class="meter" data-key="amp"><i></i></div>
+        <div class="meter" data-key="bass"><i></i></div>
+        <div class="meter" data-key="mid"><i></i></div>
+        <div class="meter" data-key="high"><i></i></div>
+        <div class="meter" data-key="onset"><i></i></div>
+        <div class="meter" data-key="pitch"><i></i></div>
+      </div>
+      <button class="icon-btn" id="btnReset" type="button" title="Reset both views (R)" aria-label="Reset both views">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4v6h6M3.3 10a9 9 0 1 1 1.3 7"/></svg>
+      </button>
+      <button class="icon-btn" id="btnFull" type="button" title="Fullscreen (F)" aria-label="Toggle fullscreen">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H3v5M16 3h5v5M8 21H3v-5M16 21h5v-5"/></svg>
+      </button>
+      <button class="ghost-btn" id="btnAppear" type="button" title="Play them appearing again (A)">Appear</button>
+      <button class="ghost-btn" id="btnThink" type="button" title="Start or stop thinking (T)" aria-pressed="false">Think</button>
+      <button class="ghost-btn" id="btnLayers" type="button" title="Switch layers on and off (L)" aria-expanded="false" aria-controls="boards">Layers</button>
+      <button class="ghost-btn" id="btnClean" type="button" title="Hide the interface (H)">Clean mode</button>
+    </div>
+  </header>
+
+  <div id="boards" hidden></div>
+
+  <section class="dock" id="dock" aria-label="Audio source and playback controls">
+    <div class="dock-top">
+      <div class="tabs" role="tablist" aria-label="Voice source">
+        <button class="tab active" type="button" role="tab" aria-selected="true" data-mode="demo">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4.5v15l13-7.5z"/></svg>
+          Demo voice
+        </button>
+        <button class="tab" type="button" role="tab" aria-selected="false" data-mode="file">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/></svg>
+          Audio file
+        </button>
+        <button class="tab" type="button" role="tab" aria-selected="false" data-mode="mic">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8.5 21h7"/></svg>
+          Microphone
+        </button>
+      </div>
+      <div class="status" aria-live="polite"><i id="statusDot" data-kind="idle"></i><span id="statusText">Idle · press play to wake the network</span></div>
+    </div>
+
+    <div class="transport">
+      <button class="play-btn" id="btnPlay" type="button" title="Play / pause (Space)" aria-label="Play or pause"></button>
+      <div class="track">
+        <input id="seek" type="range" min="0" max="1000" value="0" step="1" aria-label="Seek within track">
+        <div class="times"><span id="tCur">0:00</span><span id="tDur">0:36</span></div>
+      </div>
+      <label class="sens" for="sens">
+        <span>Sensitivity</span>
+        <input id="sens" type="range" min="0.55" max="1.8" step="0.05" value="1" aria-label="Reaction sensitivity">
+        <output id="sensOut" for="sens">1.00×</output>
+      </label>
+    </div>
+
+    <div class="panels">
+      <div class="panel active" data-panel="demo">
+        <p>Two synthetic voices trade lines. Watch <em>Jarvis</em> speak through warm pulses and <em>Ultron</em> answer in ripples of cyan light.</p>
+      </div>
+      <div class="panel" data-panel="file">
+        <label class="drop" for="fileInput">Choose audio file<input type="file" id="fileInput" accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg,.flac,.opus"></label>
+        <span id="fileName">MP3, WAV, M4A, OGG or FLAC — or drop a file anywhere on this page</span>
+      </div>
+      <div class="panel" data-panel="mic">
+        <button class="mini-btn" id="btnMic" type="button">Enable microphone</button>
+        <p id="micMsg">Analyzed locally in real time. Nothing is recorded, stored or uploaded.</p>
+      </div>
+    </div>
+  </section>
+
+  <footer class="foot">
+    <span class="keys">Space — play / pause &nbsp;·&nbsp; J / U + arrows — rotate &nbsp;·&nbsp; R — reset view &nbsp;·&nbsp; T — think &nbsp;·&nbsp; L — layers &nbsp;·&nbsp; H — clean mode &nbsp;·&nbsp; F — fullscreen</span>
+    <span class="credit">Unofficial fan project. Jarvis and Ultron designs belong to Marvel / Disney.</span>
+  </footer>
+</div>
+
+<div id="cleanHint" role="status">Clean mode · press H or Esc to show controls</div>
+<div id="dropOverlay">Drop audio to feed the network</div>
+<div id="fatal" role="alert"><div class="card"><h2>WebGL2 is unavailable</h2><p id="fatalMsg">This live hologram needs a browser with WebGL2 and hardware acceleration enabled. Try a current version of Chrome, Edge, Firefox or Safari.</p></div></div>
+<noscript><div style="position:fixed;inset:0;display:grid;place-items:center;background:#03050a;color:#fff;z-index:99;text-align:center;padding:24px">Enable JavaScript to run the live Jarvis / Ultron hologram.</div></noscript>
+
+<img hidden id="jarvisMap" src="assets/jarvis.webp" alt="">
+<script src="src/gl-core.js"></script>
+<script src="src/emission.js"></script>
+<script src="src/detail.js"></script>
+<script src="src/jarvis.js"></script>
+<script src="src/ultron.js"></script>
+<script src="src/think.js"></script>
+<script src="src/engine.js"></script>
+<script src="src/audio-live.js"></script>
+<script src="src/app.js"></script>
+</body>
+</html>

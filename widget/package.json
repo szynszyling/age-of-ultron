@@ -1,0 +1,7 @@
+{
+  "name": "holo-widget",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Jarvis or Ultron in the corner of the screen",
+  "main": "main.js"
+}

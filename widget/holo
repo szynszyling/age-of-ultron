@@ -1,0 +1,70 @@
+#!/usr/bin/env node
+// Start and drive the desktop widget. `holo help` lists what it takes.
+'use strict';
+const { spawn } = require('node:child_process');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const here = path.dirname(fs.realpathSync(__filename));
+const PORT = Number(process.env.HOLO_PORT) || 8765;
+// NVIDIA's offload switches: draw on the dedicated card, show on whichever has the screen.
+const DEDICATED = { __NV_PRIME_RENDER_OFFLOAD: '1', __GLX_VENDOR_LIBRARY_NAME: 'nvidia',
+  __VK_LAYER_NV_optimus: 'NVIDIA_only', HOLO_DGPU: '1' };
+
+const HELP = `holo start [--dgpu]      put him in the corner; --dgpu draws on the dedicated card
+holo show jarvis|ultron  which of them
+holo think [off]         start or stop thinking
+holo thought             one beat: call it for each chunk of reasoning
+holo say FILE            play speech (wav, mp3, ogg...) and let him speak it
+holo stop                stop speaking and thinking
+holo hide | show         put him away, bring him back
+holo appear              play his appearing again
+holo status | quit
+`;
+
+async function call(method, route, body) {
+  const response = await fetch(`http://127.0.0.1:${PORT}${route}`, { method, body });
+  const reply = await response.json();
+  if (!response.ok) throw new Error(reply.error);
+  return reply;
+}
+const running = () => call('GET', '/state').then(() => true, () => false);
+
+async function main() {
+  const args = process.argv.slice(2), dgpu = args.includes('--dgpu');
+  const [command, value] = args.filter(arg => arg !== '--dgpu');
+  switch (command) {
+    case 'start': {
+      if (await running()) {
+        const now = (await call('GET', '/state')).dgpu;
+        if (now === dgpu) return console.log('already running');
+        await call('POST', '/quit');        // start again on the other card
+        for (let i = 0; i < 50 && await running(); i++) await new Promise(done => setTimeout(done, 100));
+        await new Promise(done => setTimeout(done, 800));
+      }
+      const cache = process.env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache');
+      fs.mkdirSync(cache, { recursive: true });
+      const log = fs.openSync(path.join(cache, 'holo-widget.log'), 'w');
+      // XWayland: a Wayland window cannot put itself in a corner.
+      spawn(process.env.ELECTRON || 'electron', ['--ozone-platform=x11', here],
+        { detached: true, stdio: ['ignore', log, log], env: { ...process.env, ...(dgpu ? DEDICATED : {}) } }).unref();
+      for (let i = 0; i < 100; i++) {
+        await new Promise(done => setTimeout(done, 100));
+        if (await running()) return console.log('started');
+      }
+      throw new Error('did not start: see ' + path.join(cache, 'holo-widget.log'));
+    }
+    case 'show': return void await call('POST', value ? '/show?who=' + encodeURIComponent(value) : '/show');
+    case 'think': return void await call('POST', '/think?on=' + (value === 'off' ? 0 : 1));
+    case 'say': return void await call('POST', '/say', fs.readFileSync(value));
+    case 'thought': case 'appear': case 'stop': case 'hide': case 'quit': return void await call('POST', '/' + command);
+    case 'status': return console.log(JSON.stringify(await call('GET', '/state')));
+    default: process.stdout.write(HELP);
+  }
+}
+
+main().catch(error => {
+  console.error('holo: ' + (error.cause?.code === 'ECONNREFUSED' ? 'not running (holo start)' : error.message));
+  process.exit(1);
+});

@@ -1,0 +1,10 @@
+Jarvis / Ultron - Voice-Reactive Neural Holograms
+
+This is an unofficial fan project. The Jarvis and Ultron character designs
+belong to Marvel / Disney. It is not affiliated with or endorsed by them.
+
+assets/jarvis.webp is a light map derived from a recording of the film.
+
+Demo voice lines were made with edge-tts. The live viewer uses no third-party
+libraries; the desktop widget runs on Electron. Offline rendering uses Node.js,
+Chromium and ffmpeg.

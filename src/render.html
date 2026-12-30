@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<title>Jarvis / Ultron offline render stage</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+  canvas { display: block; width: 1920px; height: 1080px; }
+</style>
+</head>
+<body>
+<canvas id="stage" width="1920" height="1080"></canvas>
+<img hidden id="jarvisMap" src="../assets/jarvis.webp" alt="">
+<script src="gl-core.js"></script>
+<script src="emission.js"></script>
+<script src="detail.js"></script>
+<script src="jarvis.js"></script>
+<script src="ultron.js"></script>
+<script src="think.js"></script>
+<script src="engine.js"></script>
+<script>
+window.addEventListener('load', () => {
+  window.stageCanvas = document.getElementById('stage');
+  window.engine = new HoloEngine(window.stageCanvas);
+  window.info = () => ({
+    hdr: window.engine.hdr,
+    ribbons: window.engine.stats.ribbons,
+    points: window.engine.stats.points,
+    w: window.engine.W, h: window.engine.H,
+  });
+  // Warm the audio envelopes with a constant feature vector (preview only), then render at time t.
+  window.preview = (t, raw, warmSeconds) => {
+    const e = window.engine;
+    const dt = 1 / 60;
+    const n = Math.round((warmSeconds === undefined ? 0.9 : warmSeconds) * 60);
+    for (let i = 0; i < n; i++) e._updateAudio(dt, raw);
+    e.tAbs = t;
+    e.render();
+    return window.info();
+  };
+  // Render a single frame from precomputed features (used by the offline renderer).
+  window.stepFrame = (t, raw, dt, mime, quality, demo = false) => {
+    window.engine.step(dt, raw, t, demo ? HoloEngine.demoSpeakerAt(t) : undefined);
+    return window.stageCanvas.toDataURL(mime || 'image/png', quality === undefined ? 1 : quality);
+  };
+  window.__step = (t, raw, dt, demo) => window.stepFrame(t, raw, dt, 'image/png', undefined, demo);
+  // Advance state without encoding a frame (used for quick timeline previews).
+  window.__advance = (t, raw, dt) => { window.engine.step(dt, raw, t, HoloEngine.demoSpeakerAt(t)); return true; };
+  window.__grab = (mime, q) => window.stageCanvas.toDataURL(mime || 'image/jpeg', q === undefined ? 0.92 : q);
+});
+</script>
+</body>
+</html>

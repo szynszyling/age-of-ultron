@@ -1,0 +1,8 @@
+# rendered films, reference footage and local working files
+output/
+work/
+*.mp4
+*.webm
+*.docx
+*.pdf
+node_modules/
