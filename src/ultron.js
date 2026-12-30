@@ -2490,6 +2490,58 @@ ${TINT}void main() {
   fragColor = vec4(inHue(light)*vNear*uGain, cover);
 }`;
 
+  // The grid of bricks covers the whole ball, but only those near a panel can
+  // show. They are picked out here, keeping their order, so that the card never
+  // runs the rest of them.
+  const wrapped = angle => angle - TAU*Math.floor((angle + Math.PI)/TAU);
+  // Round each panel, now and just before: the stretch of the grid it can reach.
+  function panelBounds(windows, dives) {
+    const bounds = [];
+    for (let i = 0; i < PANELS; i++) {
+      if (dives[4*i + 1] <= 0) continue;               // gone from sight
+      let turn = 0, at = windows[4*i], low = 0, high = 0, up = Infinity, down = -Infinity, wide = 0, tall = 0;
+      for (let step = 0; step < 3; step++) {
+        const o = 4*(step*PANELS + i);
+        turn += wrapped(windows[o] - at);
+        at = windows[o];
+        low = Math.min(low, turn); high = Math.max(high, turn);
+        up = Math.min(up, windows[o + 1]); down = Math.max(down, windows[o + 1]);
+        wide = Math.max(wide, windows[o + 2]); tall = Math.max(tall, windows[o + 3]);
+      }
+      // The shaders look no further than 1.6 half sizes; the 2 is for rounding.
+      bounds.push({ angle: windows[4*i] + (low + high)/2, span: (high - low)/2, wide: 1.6*wide + 2,
+        arc: (up + down)/2, rise: (down - up)/2 + 1.6*tall + 2 });
+    }
+    return bounds;
+  }
+  // Instance data of which only the pieces within those bounds are drawn.
+  class Sifted {
+    constructor(data, floats, grid) {
+      this.all = data; this.floats = floats; this.grid = grid;   // grid: angle, arc, ring
+      this.some = new Float32Array(data.length);
+      this.count = 0;
+    }
+
+    pick(gl, buffer, bounds) {
+      const { all, some, floats, grid } = this;
+      let n = 0;
+      for (let o = 0; o < all.length; o += floats) {
+        const angle = all[o + grid], arc = all[o + grid + 1], ring = all[o + grid + 2];
+        for (const b of bounds) {
+          if (Math.abs(arc - b.arc) > b.rise
+            || Math.abs(wrapped(angle - b.angle)) > b.span + b.wide/ring) continue;
+          for (let k = 0; k < floats; k++) some[n + k] = all[o + k];
+          n += floats;
+          break;
+        }
+      }
+      this.count = n/floats;
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+      if (n) gl.bufferSubData(gl.ARRAY_BUFFER, 0, some, 0, n);
+      gl.bindBuffer(gl.ARRAY_BUFFER, null);
+    }
+  }
+
   class Pass {
     constructor(gl, model) {
       this.gl = gl;
@@ -2546,9 +2598,18 @@ ${TINT}void main() {
       this.dotVao = array(g.dots, DOT_FLOATS, [4, 4, 2], 1);
       this.dotCount = g.dots.length/DOT_FLOATS;
       this.blockVao = array(g.blocks, BLOCK_FLOATS, [3, 3, 3, 3, 3, 1, 2], 1);
-      this.blockCount = g.blocks.length/BLOCK_FLOATS;
+      this.blockBuffer = gl.getParameter(gl.ARRAY_BUFFER_BINDING);
+      gl.bufferData(gl.ARRAY_BUFFER, g.blocks, gl.DYNAMIC_DRAW);       // rewritten each frame
+      this.blocks = new Sifted(g.blocks, BLOCK_FLOATS, 12);
+      // A box is six faces of two triangles; naming its shared corners once
+      // lets the card work each out once.
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, Uint8Array.from({ length: 36 },
+        (_, i) => 6*Math.floor(i/6) + [0, 1, 2, 2, 1, 5][i % 6]), gl.STATIC_DRAW);
       this.decorVao = array(g.decor, DECOR_FLOATS, [3, 3, 3, 4], 1);
-      this.decorCount = g.decor.length/DECOR_FLOATS;
+      this.decorBuffer = gl.getParameter(gl.ARRAY_BUFFER_BINDING);
+      gl.bufferData(gl.ARRAY_BUFFER, g.decor, gl.DYNAMIC_DRAW);
+      this.decor = new Sifted(g.decor, DECOR_FLOATS, 6);
       // The layer of each corner, line and dot, in a buffer of its own.
       [[this.meshVao, 5, 0], [this.lineVao, 5, 1], [this.dotVao, 3, 1]].forEach(([vao, slot, divisor], i) => {
         gl.bindVertexArray(vao);
@@ -2688,20 +2749,23 @@ ${TINT}void main() {
       }
       // Bricks are light that also hides: premultiplied over, then back to additive.
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      const bounds = panelBounds(this.windows, this.dives);
+      this.blocks.pick(gl, this.blockBuffer, bounds);
+      this.decor.pick(gl, this.decorBuffer, bounds);
       // Floor, then the scaffold on it, then the floor the scaffold holds up.
       for (const skin of [0, 1]) {
         if (skin && !(model.off >> PART.struts & 1)) {
           gl.blendFunc(gl.ONE, gl.ONE);
           use(this.scaffold);
           gl.bindVertexArray(this.decorVao);
-          gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.decorCount);
+          gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.decor.count);
           gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
         }
         if (model.off >> (skin ? PART.floor2 : PART.floor1) & 1) continue;
         const layer = use(this.block).uLayer;
         gl.uniform1f(layer, skin);
         gl.bindVertexArray(this.blockVao);
-        gl.drawArraysInstanced(gl.TRIANGLES, 0, 36, this.blockCount);
+        gl.drawElementsInstanced(gl.TRIANGLES, 36, gl.UNSIGNED_BYTE, 0, this.blocks.count);
       }
       gl.blendFunc(gl.ONE, gl.ONE);
       gl.bindVertexArray(null);

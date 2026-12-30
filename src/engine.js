@@ -29,7 +29,8 @@
       this.canvas = canvas;
       const gl = canvas.getContext('webgl2', {
         alpha: !!opts.solo, premultipliedAlpha: true, antialias: false, depth: false, stencil: false,
-        preserveDrawingBuffer: true, powerPreference: 'high-performance',
+        // Stills are read back from the full picture; the widget spares the copy.
+        preserveDrawingBuffer: !opts.solo, powerPreference: 'high-performance',
       });
       if (!gl) throw new Error('WebGL2 is required for the hologram renderer.');
       this.gl = gl;
