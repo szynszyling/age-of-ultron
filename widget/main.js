@@ -8,7 +8,10 @@ const http = require('node:http');
 const path = require('node:path');
 
 const PORT = Number(process.env.HOLO_PORT) || 8765;
-const SIZES = { Small: 320, Medium: 440, Large: 580 };
+// Screen pixels to a unit of the stage, the same for both, so that each has his
+// own size. Medium is the viewer in the user's browser window.
+const SCALES = { Small: 0.46, Medium: 0.642, Large: 0.82 };
+const UNITS = { jarvis: 800, ultron: 1110 };     // HoloEngine.SOLO
 const WHO = { jarvis: 'Jarvis', ultron: 'Ultron' };
 const MARGIN = 6;
 
@@ -20,6 +23,10 @@ if (!app.requestSingleInstanceLock()) app.quit();
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
 let settings = { who: 'jarvis', size: 'Medium', clickThrough: true, backdrop: false, fps: 30, at: null };
 let win = null, tray = null, thinking = false, speaking = false, hidden = false, rate = 0;
+let away = null, quitting = false;     // away: waiting for him to finish leaving
+let shown = null;                      // who the window is sized for
+
+const sizeOf = who => Math.round(UNITS[who]*SCALES[settings.size]);
 
 function save() {
   try { fs.writeFileSync(settingsFile(), JSON.stringify(settings)); } catch (error) { console.error(error.message); }
@@ -31,15 +38,27 @@ function corner(size) {
 }
 
 function place() {
-  const size = SIZES[settings.size];
+  const size = sizeOf(shown);
   const at = settings.at || corner(size);
   win.setBounds({ x: at.x, y: at.y, width: size, height: size });
+}
+
+// The other one has come: his window keeps the same bottom right corner.
+function fit(who) {
+  const old = win.getBounds(), size = sizeOf(who);
+  shown = who;
+  if (settings.at) {
+    settings.at = { x: old.x + old.width - size, y: old.y + old.height - size };
+    save();
+  }
+  place();
 }
 
 const send = command => { if (win && !win.isDestroyed()) win.webContents.send('command', command); };
 
 function open() {
-  const size = SIZES[settings.size], at = settings.at || corner(size);
+  shown = settings.who;
+  const size = sizeOf(shown), at = settings.at || corner(size);
   win = new BrowserWindow({
     x: at.x, y: at.y, width: size, height: size,
     title: 'Holo', frame: false, transparent: true, hasShadow: false, resizable: false,
@@ -51,7 +70,7 @@ function open() {
   win.setAlwaysOnTop(true, 'screen-saver');
   win.setIgnoreMouseEvents(settings.clickThrough);
   win.loadFile(path.join(__dirname, 'widget.html'), { query: {
-    who: settings.who, size: String(size), fps: String(settings.fps), backdrop: settings.backdrop ? '1' : '0' } });
+    who: settings.who, fps: String(settings.fps), backdrop: settings.backdrop ? '1' : '0' } });
   win.once('ready-to-show', () => { place(); if (!hidden) win.showInactive(); });
   win.webContents.on('console-message', event => console.log('[page]', event.message));
   win.webContents.on('render-process-gone', (_, details) => console.error('page gone:', details.reason));
@@ -59,6 +78,7 @@ function open() {
 
 function choose(who) {
   settings.who = who; hidden = false; save();
+  stay();
   send({ type: 'show', who });
   win.showInactive();
   refresh();
@@ -70,11 +90,36 @@ function setThinking(on) {
   refresh();
 }
 
+// The window goes once the page says he has; if it never does, anyway.
+function left() {
+  if (!away) return;
+  clearTimeout(away);
+  away = null;
+  if (quitting) app.quit(); else if (hidden) win.hide();
+}
+
+function stay() {
+  clearTimeout(away);
+  away = null;
+}
+
 function setHidden(value) {
+  if (quitting) return;
+  const was = hidden;
   hidden = value;
-  if (hidden) win.hide(); else win.showInactive();
+  if (!hidden) { stay(); win.showInactive(); }
+  else if (!was) away = setTimeout(left, 7000);
   send({ type: 'visible', on: !hidden });
   refresh();
+}
+
+function quit() {
+  if (quitting) return;
+  if (hidden && !away) return void app.quit();
+  quitting = true;
+  stay();
+  away = setTimeout(left, 7000);
+  send({ type: 'visible', on: false });
 }
 
 // A new size or backdrop: simplest to build the window again.
@@ -97,8 +142,9 @@ function refresh() {
     { type: 'separator' },
     { label: 'Thinking', type: 'checkbox', checked: thinking, click: item => setThinking(item.checked) },
     { type: 'separator' },
-    { label: 'Size', submenu: Object.keys(SIZES).map(name => (
-      { label: name, type: 'radio', checked: settings.size === name,
+    { label: 'Size', submenu: Object.keys(SCALES).map(name => (
+      { label: name === 'Medium' ? 'Medium (as in the browser)' : name, type: 'radio',
+        checked: settings.size === name,
         click: () => { settings.size = name; settings.at = null; rebuild(); } })) },
     { label: 'Smooth (60 fps)', type: 'checkbox', checked: settings.fps === 60,
       click: item => { settings.fps = item.checked ? 60 : 30; save(); send({ type: 'fps', fps: settings.fps }); } },
@@ -109,7 +155,7 @@ function refresh() {
     { label: 'Back to the corner', click: () => { settings.at = null; save(); place(); } },
     { label: hidden ? 'Show' : 'Hide', click: () => setHidden(!hidden) },
     { type: 'separator' },
-    { label: 'Quit', click: () => app.quit() },
+    { label: 'Quit', click: quit },
   ]));
 }
 
@@ -122,6 +168,8 @@ ipcMain.on('drag', (_, dx, dy) => {
 ipcMain.on('dragged', save);
 ipcMain.on('speaking', (_, on) => { speaking = on; });
 ipcMain.on('rate', (_, fps) => { rate = fps; });
+ipcMain.on('gone', left);
+ipcMain.on('fit', (_, who) => { if (WHO[who]) fit(who); });
 
 // ---- the assistant's way in --------------------------------------------------
 // Local only. A web page open in a browser must not be able to drive it, so a
@@ -163,7 +211,7 @@ function serve() {
           send({ type: 'say', audio: Buffer.concat(chunks) });
           break;
         case '/stop': send({ type: 'stop' }); setThinking(false); break;
-        case '/quit': reply(200, { ok: true }); app.quit(); return;
+        case '/quit': reply(200, { ok: true }); quit(); return;
         default: return reply(404, { error: 'unknown' });
       }
       reply(200, state());

@@ -2,15 +2,23 @@
 (async function () {
   'use strict';
   const query = new URLSearchParams(location.search);
-  const size = Number(query.get('size')) || 440;
   let fps = Number(query.get('fps')) || 30, visible = true;
   document.body.classList.toggle('backdrop', query.get('backdrop') === '1');
 
-  // Drawn at about twice the window's size, so the finest lines survive.
+  // Drawn as the viewer draws him, a pixel to a unit, and shown smaller by the
+  // window: so both look, and stand to each other, as they do there.
   const canvas = document.getElementById('stage');
-  canvas.width = canvas.height = Math.min(1100, Math.round(size*Math.max(2, devicePixelRatio)));
+  canvas.width = canvas.height = HoloEngine.SOLO[query.get('who') || 'jarvis'];
   await document.getElementById('jarvisMap').decode();
   const engine = new HoloEngine(canvas, { solo: query.get('who') || 'jarvis' });
+  // He leaves before the window is put away, or before the other one comes.
+  let hiding = false, coming = null;
+  // Put the other one on: his picture and his window are another size.
+  function wear(who) {
+    engine.setSolo(who);
+    engine.fit();
+    desk.fit(who);
+  }
 
   // His voice: clips the assistant sends are played one after another.
   const audio = new HoloAudioLive.AudioInput(), clips = [];
@@ -33,18 +41,22 @@
 
   desk.onCommand(command => {
     switch (command.type) {
-      case 'show': engine.setSolo(command.who); visible = true; engine.appear(); break;
+      case 'show':
+        hiding = false;
+        if (visible && command.who !== engine.solo) { coming = command.who; engine.disappear(); break; }
+        coming = null;
+        wear(command.who); visible = true; engine.appear();
+        break;
       case 'appear': engine.appear(); break;
       case 'think': engine.think(null, command.on); break;
       case 'thought': engine.thought(null); break;
       case 'say': clips.push(command.audio); if (!playing) next(); break;
       case 'stop': clips.length = 0; audio.stopAll(); playing = false; desk.speaking(false); break;
       case 'visible':
-        if (!command.on && visible) {      // leave an empty picture behind for next time
-          engine.appear();
-          engine.step(0, audio.read(), undefined, engine.solo);
-        } else if (command.on && !visible) engine.appear();
-        visible = command.on;
+        if (!command.on) {
+          if (visible) { hiding = true; coming = null; engine.disappear(); }
+          else desk.gone();
+        } else if (!visible || hiding) { hiding = false; visible = true; engine.appear(); }
         break;
       case 'fps': fps = command.fps; break;
       case 'backdrop': document.body.classList.toggle('backdrop', command.on); break;
@@ -71,6 +83,11 @@
     last = now;
     engine.step(dt, audio.read(), undefined, engine.solo);
     drawn++;
+    // The empty picture is on the canvas once he has gone: now act on it.
+    if (engine.gone(engine.solo)) {
+      if (coming) { wear(coming); engine.appear(); coming = null; }
+      else if (hiding) { hiding = false; visible = false; desk.gone(); }
+    }
     if (now - since > 2000) {          // for `holo status`
       desk.rate(Math.round(drawn*1000/(now - since)));
       drawn = 0;

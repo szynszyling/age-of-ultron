@@ -490,6 +490,7 @@ window.addEventListener('load', function () {
   }
   btnThink.addEventListener('click', toggleThinking);
   $('btnAppear').addEventListener('click', () => engine.appear());
+  $('btnDisappear').addEventListener('click', () => engine.disappear());
   function switchRow(tag, label, checked, change) {
     const row = make('label', 'layer'), input = make('input');
     input.type = 'checkbox';
@@ -633,6 +634,7 @@ window.addEventListener('load', function () {
     if ((key === 'l' || key === 'L') && !e.ctrlKey && !e.metaKey && !e.altKey) { toggleBoards(); return; }
     if ((key === 't' || key === 'T') && !e.ctrlKey && !e.metaKey && !e.altKey) { toggleThinking(); return; }
     if ((key === 'a' || key === 'A') && !e.ctrlKey && !e.metaKey && !e.altKey) { engine.appear(); return; }
+    if ((key === 'd' || key === 'D') && !e.ctrlKey && !e.metaKey && !e.altKey) { engine.disappear(); return; }
     if (key === 'h' || key === 'H') { if (!interactive) { e.preventDefault(); toggleClean(); } return; }
     if (key === 'f' || key === 'F') { if (!interactive) { e.preventDefault(); toggleFullscreen(); } return; }
     if (key === 'Escape') {

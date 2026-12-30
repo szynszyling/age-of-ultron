@@ -59,14 +59,8 @@
       ]);
 
       // --- render targets -----------------------------------------------------
-      this.scene = makeTarget(gl, this.pw, this.ph, internalFormat, gl.RGBA, type);
-      this.bloom = [];
-      let bw = Math.floor(this.pw / 2), bh = Math.floor(this.ph / 2);
-      for (let i = 0; i < 6; i++) {
-        this.bloom.push(makeTarget(gl, bw, bh, internalFormat, gl.RGBA, type));
-        bw = Math.max(2, Math.floor(bw / 2));
-        bh = Math.max(2, Math.floor(bh / 2));
-      }
+      this.format = [internalFormat, gl.RGBA, type];
+      this._targets();
 
       // --- geometry batches ---------------------------------------------------
       this.ribbons = new RibbonBatch(gl, opts.maxSegments || 30000);
@@ -100,6 +94,7 @@
 
       // Seconds since each began to appear; null once he is simply there.
       this.arrival = { jarvis: null, ultron: null };
+      this.leaving = { jarvis: false, ultron: false };     // then it runs backwards, to 0
 
       this.tAbs = 0;
       this.dt = 1 / 60;
@@ -110,6 +105,30 @@
       // neutral camera setup before the first frame
       this.gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       this.gl.viewport(0, 0, this.pw, this.ph);
+    }
+
+    _targets() {
+      const gl = this.gl;
+      for (const old of this.scene ? [this.scene, ...this.bloom] : []) {
+        gl.deleteFramebuffer(old.fbo);
+        gl.deleteTexture(old.tex);
+      }
+      this.scene = makeTarget(gl, this.pw, this.ph, ...this.format);
+      this.bloom = [];
+      let bw = Math.floor(this.pw / 2), bh = Math.floor(this.ph / 2);
+      for (let i = 0; i < 6; i++) {
+        this.bloom.push(makeTarget(gl, bw, bh, ...this.format));
+        bw = Math.max(2, Math.floor(bw / 2));
+        bh = Math.max(2, Math.floor(bh / 2));
+      }
+    }
+
+    /** Alone: one pixel to each unit of the stage, as the viewer draws him. */
+    fit() {
+      if (this.pw === this.W && this.ph === this.H) return;
+      this.canvas.width = this.pw = this.W;
+      this.canvas.height = this.ph = this.H;
+      this._targets();
     }
 
     /** Draw only 'jarvis' or 'ultron', filling a square canvas. */
@@ -217,8 +236,8 @@
       const lasts = { jarvis: global.HoloJarvis.ARRIVES, ultron: global.HoloUltron.ARRIVES };
       for (const name of Object.keys(lasts)) {
         if (this.arrival[name] === null) continue;
-        this.arrival[name] += dt;
-        if (this.arrival[name] >= lasts[name]) this.arrival[name] = null;
+        if (this.leaving[name]) this.arrival[name] = Math.max(0, this.arrival[name] - dt);
+        else if ((this.arrival[name] += dt) >= lasts[name]) this.arrival[name] = null;
       }
       // His panels: now and then one plunges and comes up elsewhere; thinking, all roam.
       if (this.ultron) {
@@ -234,10 +253,25 @@
     /** Have 'jarvis', 'ultron' or (neither) both appear from nothing. */
     appear(who) {
       for (const name of who ? [who] : ['jarvis', 'ultron']) {
-        this.arrival[name] = 0;
-        if (name === 'ultron' && this.ultron) this.ultron.roam.reset();
+        // Caught on his way out, he turns round where he is.
+        if (!(this.leaving[name] && this.arrival[name] > 0)) {
+          this.arrival[name] = 0;
+          if (name === 'ultron' && this.ultron) this.ultron.roam.reset();
+        }
+        this.leaving[name] = false;
       }
     }
+
+    /** The same backwards: he goes, and stays gone until he is told to appear. */
+    disappear(who) {
+      const lasts = { jarvis: global.HoloJarvis.ARRIVES, ultron: global.HoloUltron.ARRIVES };
+      for (const name of who ? [who] : ['jarvis', 'ultron']) {
+        this.arrival[name] ??= lasts[name];
+        this.leaving[name] = true;
+      }
+    }
+
+    gone(who) { return this.leaving[who] && this.arrival[who] === 0; }
 
     /** For the assistant: 'jarvis', 'ultron' or neither for both. */
     think(who, on = true) {
@@ -423,5 +457,6 @@
     }
   }
 
+  HoloEngine.SOLO = SOLO;
   global.HoloEngine = HoloEngine;
 })(window);

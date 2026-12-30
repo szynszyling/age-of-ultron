@@ -7,4 +7,6 @@ contextBridge.exposeInMainWorld('desk', {
   dragged: () => ipcRenderer.send('dragged'),
   speaking: on => ipcRenderer.send('speaking', on),
   rate: fps => ipcRenderer.send('rate', fps),
+  gone: () => ipcRenderer.send('gone'),
+  fit: who => ipcRenderer.send('fit', who),
 });

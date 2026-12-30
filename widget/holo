@@ -18,7 +18,7 @@ holo think [off]         start or stop thinking
 holo thought             one beat: call it for each chunk of reasoning
 holo say FILE            play speech (wav, mp3, ogg...) and let him speak it
 holo stop                stop speaking and thinking
-holo hide | show         put him away, bring him back
+holo hide | show         he disappears and is put away; brings him back
 holo appear              play his appearing again
 holo status | quit
 `;
@@ -30,6 +30,11 @@ async function call(method, route, body) {
   return reply;
 }
 const running = () => call('GET', '/state').then(() => true, () => false);
+// He takes a few seconds to leave: wait until he has.
+async function stop() {
+  await call('POST', '/quit');
+  for (let i = 0; i < 100 && await running(); i++) await new Promise(done => setTimeout(done, 100));
+}
 
 async function main() {
   const args = process.argv.slice(2), dgpu = args.includes('--dgpu');
@@ -39,8 +44,7 @@ async function main() {
       if (await running()) {
         const now = (await call('GET', '/state')).dgpu;
         if (now === dgpu) return console.log('already running');
-        await call('POST', '/quit');        // start again on the other card
-        for (let i = 0; i < 50 && await running(); i++) await new Promise(done => setTimeout(done, 100));
+        await stop();                       // start again on the other card
         await new Promise(done => setTimeout(done, 800));
       }
       const cache = process.env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache');
@@ -58,7 +62,8 @@ async function main() {
     case 'show': return void await call('POST', value ? '/show?who=' + encodeURIComponent(value) : '/show');
     case 'think': return void await call('POST', '/think?on=' + (value === 'off' ? 0 : 1));
     case 'say': return void await call('POST', '/say', fs.readFileSync(value));
-    case 'thought': case 'appear': case 'stop': case 'hide': case 'quit': return void await call('POST', '/' + command);
+    case 'quit': return void await stop();
+    case 'thought': case 'appear': case 'stop': case 'hide': return void await call('POST', '/' + command);
     case 'status': return console.log(JSON.stringify(await call('GET', '/state')));
     default: process.stdout.write(HELP);
   }

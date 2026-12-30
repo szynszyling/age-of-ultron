@@ -121,6 +121,7 @@
   // Appearing, as in the film: a streak of light and sparks, the two bands
   // sweeping round with spokes to the middle, then the inside filling in.
   const ARRIVES = 3.8;                 // seconds
+  const SIZE = 0.90;                   // how big he is, against his first size
   const over = (t, from, to) => {
     const f = Math.max(0, Math.min(1, (t - from)/(to - from)));
     return f*f*(3 - 2*f);
@@ -130,12 +131,15 @@
   function draw(engine, time, ribbons, points) {
     const model = engine.J;
     const born = engine.arrival?.jarvis ?? null;          // null: he is there
+    // Leaving runs it backwards, except that the core swallows the swarm, stays
+    // lit while everything else folds away, and goes out last.
+    const leaving = born !== null && !!engine.leaving?.jarvis;
     const cue = (from, to) => born === null ? 1 : over(born, from, to);
     const phase = TAU * time / LOOP_SECONDS;
     const { x, y, view } = model;
     const voice = model.voice = engine.jarvisVoice;
     const accent = model.accent = engine.jarvisOnset;
-    const scale = model.scale = 1.15 * (1 + 0.008*Math.sin(4*phase) + 0.012*engine.slowAmp);
+    const scale = model.scale = 1.15*SIZE * (1 + 0.008*Math.sin(4*phase) + 0.012*engine.slowAmp);
     // 56 samples at 16 Hz. Reverse smoothly at the two ends of the clip.
     const progress = 0.5 - 0.5*Math.cos(phase + START_PHASE);
     model.frame = 55*progress;
@@ -239,7 +243,7 @@
       const toModel = orient(band);
       // Appearing, a band is drawn round from one of its ends, its head bright.
       const later = side < 0 ? 0 : 0.35;
-      const sweep = born === null ? 2 : 1.05*over(born, 0.08 + later, 1.2 + later);
+      const sweep = born === null ? 2 : born <= 0.08 + later ? -1 : 1.05*over(born, 0.08 + later, 1.2 + later);
       const round = t => side < 0 ? t : 1 - t;
       const head = t => born === null ? 1
         : 1 + 3.5*Math.max(0, 1 - (sweep - round(t))/0.16)*(1 - over(born, 1.5, 2.0));
@@ -372,11 +376,13 @@
     }
     const spread = 1 + 0.09*voice + 0.04*accent;
     if (on(PART.swarm)) for (const [index, chip] of model.chips.entries()) {
-      const a = chip.angle + chip.turns*phase;
+      let a = chip.angle + chip.turns*phase;
       const due = 1.3 + 0.9*part(index);
       const here = cue(due, due + 0.8);
       if (!here) continue;
-      const r = chip.radius*spread*(1 + 1.4*(1 - here));      // flying in
+      // Flying in from outside; leaving, spiralling down into the core.
+      const r = chip.radius*spread*(leaving ? here : 1 + 1.4*(1 - here));
+      if (leaving) a += 3*(1 - here);
       const flat = Math.cos(chip.lift), up = Math.sin(chip.lift);
       let cx = r*flat*Math.cos(a), cy = r*up + 0.34*r*Math.sin(a), cz = r*flat*Math.sin(a);
       let order = 1;
@@ -428,11 +434,11 @@
 
     // A compact, hollow emitter with oblique rotating facets.
     if (!on(PART.core)) return;
-    const ignite = cue(2.1, 2.5);
+    const ignite = leaving ? cue(0.12, 0.5) : cue(2.1, 2.5);
     if (born !== null) {
-      const flash = Math.exp(-(((born - 2.4)/0.2)**2));
-      points.add(x,y,330,1,0.55,0.14,0.22*flash);
-      points.add(x,y,110,1,0.90,0.66,1.3*flash);
+      const flash = Math.exp(-(((born - (leaving ? 0.36 : 2.4))/(leaving ? 0.13 : 0.2))**2));
+      points.add(x,y,330*SIZE,1,0.55,0.14,0.22*flash);
+      points.add(x,y,110*SIZE,1,0.90,0.66,1.3*flash);
     }
     if (!ignite) return;
     for (let j = 0; j < 42; j++) {
@@ -451,9 +457,9 @@
         ay = view.y;
       }
     }
-    points.add(x,y,246+45*voice+60*beat,1,0.44,0.08,(0.036+0.16*voice+0.07*beat)*ignite);
-    points.add(x,y,92+32*voice+30*beat,1,0.62,0.23,(0.20+0.40*voice+0.42*accent+0.30*beat)*ignite);
-    points.add(x,y,27+18*voice+12*beat,1,0.86,0.55,(0.75+accent+0.6*beat)*ignite);
+    points.add(x,y,(246+45*voice+60*beat)*SIZE,1,0.44,0.08,(0.036+0.16*voice+0.07*beat)*ignite);
+    points.add(x,y,(92+32*voice+30*beat)*SIZE,1,0.62,0.23,(0.20+0.40*voice+0.42*accent+0.30*beat)*ignite);
+    points.add(x,y,(27+18*voice+12*beat)*SIZE,1,0.86,0.55,(0.75+accent+0.6*beat)*ignite);
   }
   global.HoloJarvis = { build, draw, ARRIVES };
 })(window);

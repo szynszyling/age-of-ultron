@@ -509,6 +509,7 @@ uniform vec3 uPull[${PANELS}];      // where the panels are
 uniform float uHold[${PANELS}];     // how much of each is there to pull
 uniform float uVortex;              // thinking: how far the dust has taken to a ring
 uniform float uBurst;               // appearing: seconds since he began; below 0, he is there
+uniform float uLeaving;             // 1: that clock is running backwards
 out vec4 vAt;
 out vec4 vVel;
 void main() {
@@ -559,7 +560,7 @@ void main() {
   d = normalize(d + v*h);
   float near = exp(-nearest*nearest/0.49);
   float far = aAt.w + (mix(aTrait.x, ${glsl(UNDER_PANEL)}, near*0.8) - aAt.w)*2.5*h;
-  if (uBurst >= 0.0 && age < 0.7) {
+  if (uBurst >= 0.0 && age < 1.9 && (age < 0.7 || uLeaving > 0.5)) {
     // Four streams, towards the corners of a pyramid: one up (-y), three below.
     int stream = gl_VertexID % 4;
     float turn = 0.5236 + 2.0944*float(stream - 1);
@@ -567,12 +568,21 @@ void main() {
       : vec3(0.94281*cos(turn), 0.33333, 0.94281*sin(turn));
     float n = float(gl_VertexID) + 1.0;
     vec3 scatter = fract(sin(n*vec3(12.9898, 78.233, 37.719))*43758.5453) - 0.5;
-    float x = clamp(age/0.7, 0.0, 1.0), gone = x*(2.0 - x);     // of the way to its layer
-    far = mix(4.0, aTrait.x, gone);
-    // Tight as it leaves the core, opening out ever more as it nears its layer,
-    // and still drifting apart as it gets there.
-    d = normalize(axis + (0.07 + 1.25*gone*gone*gone)*scatter);
-    v = (d*dot(d, axis) - axis)*0.55*gone*gone;
+    if (age < 0.7) {
+      float x = clamp(age/0.7, 0.0, 1.0), gone = x*(2.0 - x);     // of the way to its layer
+      far = mix(4.0, aTrait.x, gone);
+      // Tight as it leaves the core, opening out ever more as it nears its layer,
+      // and still drifting apart as it gets there.
+      d = normalize(axis + (0.07 + 1.25*gone*gone*gone)*scatter);
+      v = (d*dot(d, axis) - axis)*0.55*gone*gone;
+    } else {
+      // Leaving: it gathers from wherever it has got to, and is at the outer end
+      // of its stream just as its turn to be drawn back comes.
+      float pull = clamp(2.0*h/(age - 0.7 + h), 0.0, 1.0)*clamp((1.9 - age)/0.3, 0.0, 1.0);
+      d = normalize(mix(d, normalize(axis + 1.32*scatter), pull));
+      far = mix(far, aTrait.x, pull);
+      v *= 1.0 - pull;
+    }
   }
   vAt = vec4(d, far);
   vVel = vec4(v, near);
@@ -625,6 +635,7 @@ void main() { fragColor = vec4(0.0); }`;
       this.vortex = gl.getUniformLocation(this.program, 'uVortex');
       this.hold = gl.getUniformLocation(this.program, 'uHold');
       this.burst = gl.getUniformLocation(this.program, 'uBurst');
+      this.leave = gl.getUniformLocation(this.program, 'uLeaving');
 
       const buffer = (data, usage) => {
         const b = gl.createBuffer();
@@ -676,7 +687,7 @@ void main() { fragColor = vec4(0.0); }`;
     }
 
     // Bring the dust up to this moment. `panels(t)` gives where they were then.
-    advance(t, panels, vortex = 0, hold = [1, 1, 1, 1], born = null) {
+    advance(t, panels, vortex = 0, hold = [1, 1, 1, 1], born = null, leaving = false) {
       const gl = this.gl;
       if (this.time === null || t < this.time - DUST_STEP || t > this.time + 90) {
         for (const state of this.state) {
@@ -692,6 +703,7 @@ void main() { fragColor = vec4(0.0); }`;
         gl.uniform1f(this.vortex, vortex);
         gl.uniform1fv(this.hold, hold);
         gl.uniform1f(this.burst, born ?? -1);
+        gl.uniform1f(this.leave, leaving ? 1 : 0);
         gl.enable(gl.RASTERIZER_DISCARD);
         while (steps-- > 0) {
           this.time += DUST_STEP;
@@ -785,6 +797,10 @@ void main() { fragColor = vec4(0.0); }`;
     set(PART.arms, over01(born, 1.3, 1.9));
     return out;
   }
+
+  // Leaving, the core swallows the trash round it, and is done as it flashes.
+  const sucked = engine => engine.leaving?.ultron && engine.arrival.ultron !== null
+    ? over01(3.5 - engine.arrival.ultron, 0, 2.0) : 0;
 
   // How far the underweb's lines still have to go to the core: round the
   // underside from the rim to the bottom of the ball, then up the trunk. The
@@ -959,9 +975,12 @@ void main() { fragColor = vec4(0.0); }`;
 
     // How panel i stands in its plunge, or null if it is not in one.
     diving(i) {
-      // Appearing, each panel makes the way out of a plunge.
-      if (this.born !== null) return diveAt(SPAN - panelWay(this.born, i));
-      return this.dive && this.dive.who === i && this.dive.t >= 0 ? diveAt(this.dive.t) : null;
+      const own = this.dive && this.dive.who === i && this.dive.t >= 0 ? this.dive.t : null;
+      if (this.born === null) return own === null ? null : diveAt(own);
+      // Appearing or leaving, each panel makes a plunge's way out or in. One
+      // caught in a plunge of its own is as far in as the further of the two.
+      const way = own === null ? 0 : Math.max(0, Math.min(HALF, own < SPAN/2 ? own : SPAN - own));
+      return diveAt(SPAN - Math.max(way, panelWay(this.born, i)));
     }
 
     // Once a frame.
@@ -1008,10 +1027,11 @@ void main() { fragColor = vec4(0.0); }`;
         } else if (this.ways.every(way => now >= done(way))) {
           this.mode = 'calm';
           this.last = -1;
-          this.event(now, thinking);
+          if (this.born === null) this.event(now, thinking);
+          else this.next = now;
         }
       } else if (this.mode === 'calm') {
-        if (now >= this.next && !this.dive) this.event(now, thinking);
+        if (now >= this.next && !this.dive && this.born === null) this.event(now, thinking);
       } else if (!thinking) {                // still in the round
         if (this.due === null) this.due = now + 2 + 4*this.random();
         if (now >= this.due && this.still(engine)) {
@@ -1622,6 +1642,18 @@ uniform float uGain;
 uniform vec2 uBorn[11];  // by layer: size and light while he appears; 1, 1 once he is there
 uniform float uRoots;    // and how much path to the core the roots still have to creep
 uniform float uBornAt;   // seconds since he began to appear; below 0, he is there
+uniform float uSuck;     // leaving: how far the core has got with swallowing its trash
+// How far in a bit of trash has been drawn: each at its own time, the outer
+// parts of it last, slowly at first and then all at once.
+float swallowed(float seed, float r) {
+  float s = clamp(uSuck*1.75 - 0.5*fract(seed*13.7) - 0.25*min(r/45.0, 1.0), 0.0, 1.0);
+  return s*s;
+}
+vec3 inward(vec3 p, float gone) {      // spiralling as it goes
+  float c = cos(3.5*gone), s = sin(3.5*gone);
+  vec3 core = vec3(${NEXUS.map(glsl).join(', ')}), q = p - core;
+  return core + vec3(c*q.x + s*q.z, q.y, c*q.z - s*q.x)*(1.0 - gone);
+}
 uniform float uTip;
 uniform vec4 uWin[${3*PANELS}];   // panels now and just before: angle, arc, half width, half height
 uniform vec4 uWinAt[${PANELS}]; // their middles on the shell, and their strength
@@ -1962,6 +1994,13 @@ void main() {
     vec3 bob = normalize(0.5*(a + b) - NEXUS)*4.0*sin(uPhase*(1.0 + floor(seed*3.0)) + seed*40.0);
     a += bob; b += bob;
   }
+  float eaten = 0.0;
+  if (kind == 6 && uSuck > 0.0) {
+    float one = swallowed(seed, length(a - NEXUS)), two = swallowed(seed, length(b - NEXUS));
+    a = inward(a, one);
+    b = inward(b, two);
+    eaten = mix(one, two, end);
+  }
   if (kind == 4 || kind == 7) {   // shell dashes drift outward and fade
     float f = fract(uPhase*(1.0 + floor(seed*3.0))/6.2831853 + seed*7.0);
     vec3 way = normalize(a - NEXUS)*26.0*(f - 0.5);
@@ -2114,7 +2153,7 @@ void main() {
     vData = vec4(along, channel*(1.0 + aA.x), sweep.x*0.013, packet);
     vStream = mix(aColor.rgb, vec3(0.34, 0.98, 1.0), 0.5)*strength*share*light*(1.0 - 0.85*uRecall);
   }
-  float shown = born.y;
+  float shown = born.y*(1.0 + 2.0*eaten)*(1.0 - smoothstep(0.90, 1.0, eaten));
   if (part == ${PART.under}) {          // creeping in, with a bright growing tip
     // How far it still is to the core: round the underside from the rim to the
     // bottom of the ball, then up the trunk.
@@ -2218,6 +2257,11 @@ void main() {
     mark -= 2.0;
   } else if (mark < -1.5) {          // specks round the core
     at += normalize(at)*4.0*sin(uPhase*(1.0 + floor(fract(seed*3.1)*3.0)) + seed*50.0);
+    if (uSuck > 0.0) {
+      float eaten = swallowed(seed, length(at - NEXUS));
+      at = inward(at, eaten);
+      born.y *= (1.0 + 2.0*eaten)*(1.0 - smoothstep(0.90, 1.0, eaten));
+    }
   }
   vec3 q = view(breathe(crowned(at, aPart))*born.x);
   float size = aPos.w*depthScale(q)*uCam.z*(1.0 + 0.55*ring);
@@ -2547,7 +2591,7 @@ ${TINT}void main() {
       this.gl = gl;
       const uniforms = ['uRes', 'uCam', 'uModel', 'uRotation', 'uTilt', 'uPhase', 'uTalk', 'uGain', 'uNoise',
         'uWin', 'uWinAt', 'uShape', 'uDouble', 'uLayer', 'uBend', 'uEnds', 'uOut', 'uTone', 'uSnap', 'uRipple', 'uLead', 'uFlare', 'uFlareAt', 'uOff',
-        'uCrown', 'uClench', 'uRecall', 'uThinkClock', 'uShuffle', 'uStep', 'uRing', 'uTug', 'uTurn', 'uSprout', 'uDive', 'uBorn', 'uRoots', 'uTip', 'uBornAt'];
+        'uCrown', 'uClench', 'uRecall', 'uThinkClock', 'uShuffle', 'uStep', 'uRing', 'uTug', 'uTurn', 'uSprout', 'uDive', 'uBorn', 'uRoots', 'uTip', 'uBornAt', 'uSuck'];
       this.windows = new Float32Array(12*PANELS);
       this.shapes = new Float32Array(12*PANELS);
       this.doubles = new Float32Array(3*PANELS);
@@ -2664,6 +2708,7 @@ ${TINT}void main() {
       const roots = born === null ? -100
         : this.creep[step] + (this.creep[step + 1] - this.creep[step])*(crept*64 - step) - 60*crept;
       const tip = born === null ? 0 : 2*(1 - over01(born, 1.4, 2.0));
+      const suck = sucked(engine);
       const places = (then, out) => {
         const at = roundAt(then);
         walks.forEach((walk, i) => {
@@ -2679,7 +2724,7 @@ ${TINT}void main() {
       this.dust.advance(engine.tAbs || 0, then => {
         this.tug.step(then, DUST_STEP, places(then, this.pulls), places(then - DUST_STEP, this.earlier), vortex);
         return this.pulls;
-      }, vortex, this.holds, born);
+      }, vortex, this.holds, born, engine.leaving?.ultron);
       this.snaps.set([-1, 0, -1, 0]);
       (engine.weave ? engine.weave.snaps.slice(-2) : []).forEach((snap, i) => this.snaps.set([snap.age, snap.seed], i*2));
       const use = shader => {
@@ -2702,6 +2747,7 @@ ${TINT}void main() {
         gl.uniform1f(u.uRoots, roots);
         gl.uniform1f(u.uTip, tip);
         gl.uniform1f(u.uBornAt, born ?? -1);
+        gl.uniform1f(u.uSuck, suck);
         gl.uniform3fv(u.uBend, this.bends);
         gl.uniform4fv(u.uEnds, this.ends);
         gl.uniform4fv(u.uTone, this.tones);
@@ -2828,6 +2874,11 @@ ${TINT}void main() {
       glow(x, y, 460*k, 0.05, 0.60, 1, 0.34*flash);
       glow(x, y, 100*k, 0.95, 0.96, 0.95, 1.4*flash);
       shown = over01(born, 1.1, 1.4);
+      const fed = sucked(engine);        // swelling with what it swallows
+      if (fed > 0) {
+        glow(x, y, (60 + 90*fed)*k, 0.34, 0.90, 1, 0.55*fed);
+        glow(x, y, (14 + 22*fed)*k, 1, 0.97, 0.92, 1.6*fed);
+      }
     }
     const thought = engine.mind.ultron.pulse();
     if (thought > 0) {

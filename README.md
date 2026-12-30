@@ -61,6 +61,9 @@ widget/holo say reply.wav         # play speech; he speaks it, and stops thinkin
 widget/holo stop | hide | show | status | quit
 ```
 
+Each has his own size, as in the viewer: Ultron is much the larger. The
+**Size** menu scales both together; Medium matches the viewer's window.
+
 The tray icon has the same switches, plus size, 30 or 60 fps, a dark backdrop for
 light wallpapers, and click-through: it is on, so clicks reach the windows
 below; turn it off to drag him elsewhere. Choices are kept in
@@ -94,6 +97,7 @@ He reacts to the audio handed to `say`, not to other sound on the computer.
 | Turntable | Both holograms turn slowly on their own, once every 36 s; dragging still works on top. |
 | Start or stop thinking | **Think** button or `T`; per character on the layer boards |
 | Play them appearing again | **Appear** button or `A` |
+| Have them disappear | **Disappear** button or `D` |
 | Return both to the front | Circular arrow button or `R` |
 | Clean mode (hologram only, no UI) | **Clean mode** button, double-click the stage, or `H`; exit with `H`, `Esc`, or double-click |
 | Fullscreen | Button or `F` |
@@ -280,6 +284,12 @@ switches character, and on demand: the **Appear** button or `A` in the viewer,
   core flashes, the rose fades up with a flash of its own, the dust jets out in
   four streams to the corners of a pyramid, the cage's edges blink on one by
   one, and his strands push the panels out to their places.
+
+**Leaving** is appearing run backwards, at the same pace, when the widget hides,
+quits or changes character (the **Disappear** button or `D` in the viewer).
+Ultron's core also swallows the trash round it, spiralling in, before it flashes
+and goes out. Jarvis's swarm spirals down into his core, which stays lit while
+everything else folds away and goes out last.
 
 Offline renders are unaffected. `engine.appear('jarvis' | 'ultron')` plays it
 from code.
