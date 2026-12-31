@@ -43,7 +43,8 @@ window.addEventListener('load', function () {
     mic: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8.5 21h7"/></svg>',
     stop: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6.5" y="6.5" width="11" height="11" rx="2.2"/></svg>',
   };
-  const DEFAULT_FILE_HINT = 'MP3, WAV, M4A, OGG or FLAC — or drop a file anywhere on this page';
+  const DEFAULT_FILE_HINT = window.matchMedia('(pointer: coarse)').matches
+    ? 'MP3, WAV, M4A, OGG or FLAC' : 'MP3, WAV, M4A, OGG or FLAC — or drop a file anywhere on this page';
   const DEFAULT_MIC_MSG = 'Analyzed locally in real time. Nothing is recorded, stored or uploaded.';
 
   // ---- engine ---------------------------------------------------------------
@@ -75,17 +76,27 @@ window.addEventListener('load', function () {
   };
 
   // ---- canvas aspect-fit & UI layout ----------------------------------------
+  // Phones: held upright the buttons take two rows above the picture; on their
+  // side the controls lie over it, which then has the whole screen.
+  const narrow = window.matchMedia('(max-width: 600px)');
+  const shallow = window.matchMedia('(max-height: 500px) and (orientation: landscape)');
+  const touch = window.matchMedia('(pointer: coarse)').matches;
+  const hud = document.querySelector('.hud');
   function fitCanvas() {
     const w = stageWrap.clientWidth || window.innerWidth;
     const h = stageWrap.clientHeight || window.innerHeight;
-    const s = Math.min(w / 1920, h / 1080);
-    canvas.style.width = Math.max(1, Math.floor(1920 * s)) + 'px';
-    canvas.style.height = Math.max(1, Math.floor(1080 * s)) + 'px';
+    engine.arrange(w, h, shallow.matches);
+    const s = Math.min(w / engine.W, h / engine.H);
+    canvas.style.width = Math.max(1, Math.floor(engine.W * s)) + 'px';
+    canvas.style.height = Math.max(1, Math.floor(engine.H * s)) + 'px';
   }
   function layoutUI() {
+    const upright = narrow.matches && !shallow.matches;
     const dockH = dock ? dock.offsetHeight : 170;
     const footH = foot ? foot.offsetHeight : 28;
-    const gap = Math.min(dockH + 38 + footH + 6, Math.round(window.innerHeight * 0.5));
+    const gap = upright ? Math.round(window.innerHeight - dock.getBoundingClientRect().top + 4)
+      : Math.min(dockH + 38 + footH + 6, Math.round(window.innerHeight * 0.5));
+    document.documentElement.style.setProperty('--ui-top', (upright ? hud.offsetHeight : 0) + 'px');
     document.documentElement.style.setProperty('--ui-gap', gap + 'px');
     fitCanvas();
   }
@@ -427,9 +438,17 @@ window.addEventListener('load', function () {
   let selectedView = engine.J.view;
   let drag = null;
   let lastDragEnd = -Infinity;
+  let tap = null, fingers = false;       // for a double tap, which phones need
   function finishTurn(e) {
     if (!drag || drag.id !== e.pointerId) return;
     if (drag.moved) lastDragEnd = performance.now();
+    else if (e.type === 'pointerup' && e.pointerType === 'touch') {
+      const now = performance.now();
+      if (tap && now - tap.at < 350 && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 30) {
+        tap = null;
+        toggleClean();
+      } else tap = { at: now, x: e.clientX, y: e.clientY };
+    }
     drag = null;
     canvas.classList.remove('rotating');
   }
@@ -445,11 +464,14 @@ window.addEventListener('load', function () {
   $('btnReset').addEventListener('click', resetViews);
   canvas.addEventListener('pointerdown', (e) => {
     if (drag || !e.isPrimary || e.button !== 0) return;
+    fingers = e.pointerType === 'touch';
     const box = canvas.getBoundingClientRect();
     const x = (e.clientX - box.left) * canvas.width / box.width;
-    selectedView = x < (engine.J.x + engine.U.x) / 2 ? engine.J.view : engine.U.view;
+    const y = (e.clientY - box.top) * canvas.height / box.height;
+    const far = (model) => Math.hypot(x - model.x, y - model.y);
+    selectedView = far(engine.J) < far(engine.U) ? engine.J.view : engine.U.view;
     drag = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false,
-      radians: Math.PI / (box.width * 0.30), view: selectedView };
+      radians: Math.PI / Math.max(box.width * 0.30, 220), view: selectedView };
     canvas.setPointerCapture(e.pointerId);
     canvas.focus({ preventScroll: true });
     canvas.classList.add('rotating');
@@ -572,8 +594,10 @@ window.addEventListener('load', function () {
   }
   btnClean.addEventListener('click', () => toggleClean());
   btnFull.addEventListener('click', toggleFullscreen);
+  btnFull.hidden = !document.documentElement.requestFullscreen;     // iPhones
+  if (touch) cleanHint.textContent = 'Clean mode · double-tap to show controls';
   canvas.addEventListener('dblclick', () => {
-    if (performance.now() - lastDragEnd > 350) toggleClean();
+    if (!fingers && performance.now() - lastDragEnd > 350) toggleClean();
   });
 
   // ---- tabs, play, mic, file inputs, drag/drop --------------------------------
@@ -616,7 +640,7 @@ window.addEventListener('load', function () {
   // ---- keyboard shortcuts ----------------------------------------------------
   window.addEventListener('keydown', (e) => {
     const t = e.target;
-    const interactive = t && t.closest && t.closest('input, button, select, textarea, [contenteditable="true"]');
+    const interactive = t && t.closest && t.closest('a, input, button, select, textarea, [contenteditable="true"]');
     const key = e.key;
     if (!interactive && !e.ctrlKey && !e.metaKey && !e.altKey) {
       if (key === 'r' || key === 'R') { resetViews(); return; }

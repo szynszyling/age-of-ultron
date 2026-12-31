@@ -11,6 +11,12 @@ It needs WebGL2. From a clone of the repository you can try it locally with:
 node tools/serve.mjs            # http://127.0.0.1:8080/
 ```
 
+## Phones
+
+The page rearranges itself. Held upright, one hologram stands above the other;
+on its side, the picture takes the whole screen with the controls over it. Swipe
+a hologram to turn it, and double-tap for clean mode.
+
 ## Three audio sources
 
 * **Demo voice** — the built-in dialogue: two synthetic voices trade

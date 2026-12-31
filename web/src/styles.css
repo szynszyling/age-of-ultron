@@ -18,6 +18,7 @@
 }
 
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 html, body { height: 100%; }
 body {
   margin: 0;
@@ -30,12 +31,14 @@ body {
 }
 button, input { font: inherit; color: inherit; }
 button { cursor: pointer; }
+button, input, a, label { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+a.icon-btn { text-decoration: none; }
 ::selection { background: rgba(88, 217, 255, 0.25); }
 
 /* ---- stage ---------------------------------------------------------------- */
 #stageWrap {
   position: fixed;
-  inset: 0 0 var(--ui-gap) 0;
+  inset: var(--ui-top, 0px) 0 var(--ui-gap) 0;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -49,6 +52,8 @@ button { cursor: pointer; }
   display: block;
   touch-action: none;
   user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
   cursor: grab;
   width: 1920px;
   height: 1080px;
@@ -61,7 +66,7 @@ button { cursor: pointer; }
 #stage.rotating { cursor: grabbing; }
 #stage:focus-visible { outline: 1px solid rgba(88, 217, 255, 0.23); outline-offset: -1px; }
 body.clean #stage { cursor: none; outline: none; }
-body.clean #stageWrap { bottom: 0; }
+body.clean #stageWrap { inset: 0; }
 body.clean { cursor: none; }
 
 /* ---- interface shell ------------------------------------------------------ */
@@ -174,8 +179,8 @@ body.clean #ui > * { pointer-events: none; }
   color: rgba(238, 243, 251, 0.86);
   transition: background 0.2s, border-color 0.2s, color 0.2s, transform 0.2s;
 }
-.ghost-btn { padding: 0 16px; font-size: 12px; letter-spacing: 0.06em; }
-.icon-btn { width: 36px; padding: 0; display: grid; place-items: center; }
+.ghost-btn { padding: 0 16px; font-size: 12px; letter-spacing: 0.06em; white-space: nowrap; }
+.icon-btn { width: 36px; flex: 0 0 auto; padding: 0; display: grid; place-items: center; }
 .ghost-btn:hover, .icon-btn:hover {
   background: rgba(24, 34, 54, 0.82);
   border-color: rgba(136, 210, 255, 0.38);
@@ -606,4 +611,86 @@ body.dragging #dropOverlay { display: grid; }
 }
 @media (prefers-reduced-motion: reduce) {
   .sigil::before, .sigil::after, .status i { animation: none; }
+}
+
+/* ---- phones ---------------------------------------------------------------- */
+@media (pointer: coarse) {
+  .ghost-btn, .icon-btn { height: 40px; }
+  .icon-btn { width: 40px; }
+  .tab { height: 38px; }
+  #stage { box-shadow: none; }
+  #stageWrap { background: #010204; }
+  input[type="range"] { height: 30px; }
+  input[type="range"]::-webkit-slider-thumb { width: 20px; height: 20px; margin-top: -8px; }
+  input[type="range"]::-moz-range-thumb { width: 18px; height: 18px; }
+  .foot .keys { display: none; }
+  .foot { justify-content: center; }
+}
+
+/* A tablet upright: one row still, drawn closer together. */
+@media (min-width: 601px) and (max-width: 880px) {
+  .sigil, .brand p { display: none; }
+  .brand h1 { letter-spacing: 0.12em; }
+  .hud { align-items: center; }
+  .hud-right { gap: 6px; }
+  .ghost-btn { padding: 0 10px; }
+}
+
+/* Upright: the name and the small buttons in one row, the actions in the next. */
+@media (max-width: 600px) {
+  .hud { flex-wrap: wrap; align-items: center; gap: 6px; padding: max(10px, env(safe-area-inset-top)) 10px 4px; }
+  .hud-right { display: contents; }
+  .brand { flex: 1 1 calc(100% - 144px); }
+  .sigil, .brand p { display: none; }
+  .brand h1 { font-size: 12px; letter-spacing: 0.14em; }
+  .icon-btn { width: 40px; height: 40px; }
+  .ghost-btn { flex: 1 1 17%; height: 38px; padding: 0 2px; font-size: 10.5px; letter-spacing: 0; white-space: nowrap; }
+
+  .dock { bottom: calc(24px + env(safe-area-inset-bottom)); width: calc(100vw - 16px); padding: 8px 10px; }
+  .dock-top { flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+  .tabs { display: flex; width: 100%; }
+  .tab { flex: 1 1 0; justify-content: center; height: 36px; }
+  .status { width: 100%; justify-content: center; font-size: 11px; }
+  .status span { max-width: 80vw; }
+  .panels { margin-top: 6px; padding-top: 8px; }
+  .panels:has(.panel[data-panel="demo"].active) { display: none; }
+  .mini-btn, .drop { height: 36px; }
+
+  .foot { padding: 4px 10px calc(5px + env(safe-area-inset-bottom)); font-size: 9px; white-space: normal; text-align: center; }
+
+  /* The two boards of switches share the width. */
+  .board { z-index: 2; top: calc(var(--ui-top) + 4px); width: calc(50% - 12px); max-height: calc(100% - var(--ui-top) - 16px); background: rgba(9, 13, 22, 0.94); }
+  .board.j { left: 8px; }
+  .board.u { right: 8px; }
+  .layer { padding: 7px 0; }
+}
+
+/* On its side: the picture has the whole screen and the controls lie over it. */
+@media (max-height: 500px) and (orientation: landscape) {
+  #stageWrap { inset: 0; }
+  .hud { align-items: center; padding: max(6px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) 0 max(10px, env(safe-area-inset-left)); }
+  .sigil, .brand p, .meters { display: none; }
+  .hud-right { gap: 6px; }
+  .ghost-btn { padding: 0 11px; }
+
+  .dock {
+    display: flex; align-items: center; gap: 10px;
+    bottom: calc(17px + env(safe-area-inset-bottom));
+    width: min(780px, calc(100vw - 20px - env(safe-area-inset-left) - env(safe-area-inset-right)));
+    padding: 5px 10px;
+    background: rgba(8, 12, 21, 0.62);
+  }
+  .dock-top { margin: 0; flex: 0 0 auto; }
+  .status, .panels { display: none; }
+  /* Trouble is still told, above the bar. */
+  .dock:has(#statusDot[data-kind="error"]) .status { display: flex; position: absolute; left: 0; right: 0; bottom: calc(100% + 4px); justify-content: center; }
+  .transport { flex: 1 1 auto; flex-wrap: nowrap; min-width: 0; gap: 10px; }
+  .play-btn { order: 0; width: 40px; height: 40px; }
+  .track { order: 1; flex: 1 1 auto; }
+  .sens { order: 2; flex: 0 0 auto; border-left: 0; padding-left: 0; }
+  .sens span, .sens output { display: none; }
+  .sens input[type="range"] { width: 72px; }
+  .foot { padding: 2px 10px calc(3px + env(safe-area-inset-bottom)); font-size: 9px; justify-content: center; }
+  .foot .keys { display: none; }
+  .board { z-index: 2; top: 50px; max-height: calc(100% - 58px); background: rgba(9, 13, 22, 0.94); }
 }

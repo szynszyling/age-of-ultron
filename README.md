@@ -12,7 +12,7 @@ An unofficial fan project; see [CREDITS.txt](CREDITS.txt).
 
 | Folder | What it is | Start here |
 | --- | --- | --- |
-| [`web/`](web) | The page, with both holograms side by side. Upload this folder to host it. | [web/README.md](web/README.md) |
+| [`web/`](web) | The page, with both holograms, on a computer or a phone. Upload this folder to host it. | [web/README.md](web/README.md) |
 | [`desktop/`](desktop) | The widget: one of them in the corner of your screen, moving to the sound you pick. | [desktop/README.md](desktop/README.md) |
 | [`tools/`](tools) | Film rendering and checks, for development. | [tools/README.md](tools/README.md) |
 

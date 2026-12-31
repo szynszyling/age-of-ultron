@@ -134,6 +134,29 @@
       this._targets();
     }
 
+    /** The whole stage, cut to a screen w by h: side by side where it is wide,
+     *  cornerwise where it is nearly square, one above the other where it is
+     *  tall, and trimmed close where it is small and wide.  Always one pixel to
+     *  each unit, so they look the same in every shape.  The wide stage is the
+     *  films'; the others reach to the edges of the screen. */
+    arrange(w, h, tight) {
+      if (this.solo || !(w > 0 && h > 0)) return;
+      const shape = w/h < 0.8 ? 'tall' : w/h < 1.1 ? 'square' : tight ? 'tight' : 'wide';
+      let [W, H] = { tall: [960, 1500], square: [1260, 1260], tight: [1600, 900], wide: [1920, 1080] }[shape];
+      if (shape !== 'wide') {
+        // Grow whichever side the screen has to spare, in steps.
+        if (w/h > W/H) W = Math.round(H*w/h/20)*20;
+        else H = Math.round(Math.min(shape === 'tall' ? 2200 : 1.3*H, W*h/w)/20)*20;
+      }
+      const at = (x, y) => [W/2 + x, H/2 + y];
+      [this.J.x, this.J.y] = { tall: at(0, -460), square: at(-310, -300), tight: at(-420, -20), wide: [532, 545] }[shape];
+      [this.U.x, this.U.y] = { tall: at(0, 280), square: at(190, 190), tight: at(310, -20), wide: [1342, 545] }[shape];
+      if (W === this.W && H === this.H) return;
+      this.canvas.width = this.pw = this.W = W;
+      this.canvas.height = this.ph = this.H = H;
+      this._targets();
+    }
+
     /** Draw only 'jarvis' or 'ultron', filling a square canvas. */
     setSolo(who) {
       this.solo = who;
