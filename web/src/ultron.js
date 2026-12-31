@@ -1778,7 +1778,8 @@ vec3 turned(vec3 v, float part) {
   return v*cos(uCrown) + cross(k, v)*sin(uCrown) + k*dot(k, v)*(1.0 - cos(uCrown));
 }
 vec3 crowned(vec3 p, float part) {
-  return int(part + 0.5) != ${PART.rose} ? p : turned(p, part)*(1.0 - uClench);
+  // The rose grows with his voice.
+  return int(part + 0.5) != ${PART.rose} ? p : turned(p, part)*(1.0 - uClench)*(1.0 + 0.11*uTalk);
 }
 `;
 
@@ -2034,8 +2035,8 @@ void main() {
     float s = along;
     int strand = int(aA.x + 0.5);
     vec4 land = uEnds[panel*${STRANDS} + strand];
-    // Out to where the bricks stand, which is further while he speaks.
-    vec3 landing = land.xyz*(1.0 + (23.0 + 9.0*uTalk)/length(land.xyz));
+    // Out to where the bricks stand.
+    vec3 landing = land.xyz*(1.0 + 23.0/length(land.xyz));
     home = min(land.w, 1.0);
     tone = uTone[strand][panel];
     for (int i = 0; i < 2; i++) {
@@ -2480,7 +2481,7 @@ void main() {
     ring += uShuffle*(up_*0.7 + 1.3*exp(-read*read));
   }
   // Bricks keep their places on the grid and push up out of it.
-  vec3 p = aCentre*(1.0 + 0.12*uLayer) + aAcross*s.x + aUp*s.y + aOut*(deep*s.z + mix(-20.0, 17.0 + 9.0*uTalk, rise) + 6.5*ring*rise + lift);
+  vec3 p = aCentre*(1.0 + 0.12*uLayer) + aAcross*s.x + aUp*s.y + aOut*(deep*s.z + mix(-20.0, 17.0, rise) + 6.5*ring*rise + lift);
   // The back face spreads over the gaps: a dark mat that makes the panel solid.
   if (face == 1) p += (across*s.x + up*s.y)*${glsl(0.12 * 7.8)};
   p *= uDive[who].x;       // a plunging panel draws in towards the core
@@ -2855,8 +2856,8 @@ ${TINT}void main() {
     const model = engine.U;
     const phase = TAU * time / LOOP_SECONDS;
     const voice = engine.fastAmp, accent = engine.onset;
-    // The whole model breathes out while Ultron speaks.
-    model.scale = (0.91 + 0.011*Math.sin(phase*3 + 0.6))*(1 + 0.11*engine.ultronSwell);
+    // Only the rose changes size with his voice (see the shaders).
+    model.scale = 0.91 + 0.011*Math.sin(phase*3 + 0.6);
     model.gain = (0.93 + 0.04*Math.sin(phase*2 + 1.1) + 0.07*engine.ultronSwell + 0.03*voice)
       *(1 + 0.05*engine.surge);
 
@@ -2904,8 +2905,8 @@ ${TINT}void main() {
     glow(x, y, 880*k, 0.006, 0.20, 0.80, 0.060*model.gain);
     glow(x, y, (110 + 50*beat)*k, 0.20, 0.80, 1, 0.05*beat);
     glow(x, y, 300*k, 0.02, 0.56, 0.90, 0.02 + 0.02*voice);
-    glow(x, y, (80 + 30*voice)*k, 0.34, 0.90, 1, 0.14 + 0.12*voice);
-    glow(x, y, (38 + 18*accent)*k, 0.95, 0.96, 0.95, 0.55 + 0.30*accent);
+    glow(x, y, 80*k, 0.34, 0.90, 1, 0.14 + 0.12*voice);
+    glow(x, y, 38*k, 0.95, 0.96, 0.95, 0.55 + 0.30*accent);
     glow(x, y, 17*k, 1, 0.95, 0.90, 1.5 + 0.6*accent);
     glow(x, y, 7*k, 1, 1, 1, 2.6);
   }
