@@ -3,7 +3,8 @@
  * is analysed as it arrives and never stored or sent anywhere.
  *
  * A choice is null (nothing), { everything: true }, { source: name } for a
- * microphone, or { app: name, media: title or null } for one program. */
+ * microphone, { app: name, media: title or null } for one program, or
+ * { match: text } for whatever any program plays under a title holding it. */
 'use strict';
 const { spawn, execFile } = require('node:child_process');
 
@@ -53,10 +54,10 @@ function captures(choice, found) {
   else if (choice.source) {
     if (found.mics.some(m => m.name === choice.source)) wanted.set('mic ' + choice.source, ['--device=' + choice.source]);
   } else {
-    for (const stream of found.apps.find(a => a.app === choice.app)?.streams || []) {
-      if (choice.media && stream.media !== choice.media) continue;
-      wanted.set(`app ${stream.id} ${stream.sink}`, ['--monitor-stream=' + stream.id]);
-    }
+    const streams = choice.match
+      ? found.apps.flatMap(a => a.streams).filter(s => s.media.includes(choice.match))
+      : (found.apps.find(a => a.app === choice.app)?.streams || []).filter(s => !choice.media || s.media === choice.media);
+    for (const stream of streams) wanted.set(`app ${stream.id} ${stream.sink}`, ['--monitor-stream=' + stream.id]);
   }
   return wanted;
 }

@@ -15,6 +15,10 @@ const SCALES = { Small: 0.46, Medium: 0.642, Large: 0.82 };
 const UNITS = { jarvis: 800, ultron: 1110 };     // HoloEngine.SOLO
 const WHO = { jarvis: 'Jarvis', ultron: 'Ultron' };
 const MARGIN = 6;
+// The assistant in Open WebUI. A browser names the sound of a tab after its page.
+const VOICE = process.env.HOLO_VOICE || 'Open WebUI';
+const PAUSE = 2500;        // ms of silence that ends his turn: longer than between sentences
+const PATIENCE = 60000;    // ms of thinking without news before he gives it up
 
 app.setName('holo-widget');
 // The assistant's voice plays without anyone having clicked the window.
@@ -22,10 +26,12 @@ app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 if (!app.requestSingleInstanceLock()) app.quit();
 
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
-let settings = { who: 'jarvis', size: 'Medium', clickThrough: true, backdrop: false, fps: 30, at: null, listen: null };
+let settings = { who: 'jarvis', size: 'Medium', clickThrough: true, backdrop: false, fps: 30, at: null, listen: null, assistant: true };
 let win = null, tray = null, thinking = false, speaking = false, hidden = false, rate = 0;
 let away = null, quitting = false;     // away: waiting for him to finish leaving
 let shown = null;                      // who the window is sized for
+let assisting = false, patience = null;    // thinking because Open WebUI says so
+let voicing = false, voiceAt = 0;          // the assistant is speaking
 
 const sizeOf = who => Math.round(UNITS[who]*SCALES[settings.size]);
 
@@ -77,12 +83,51 @@ function open() {
   win.webContents.on('render-process-gone', (_, details) => console.error('page gone:', details.reason));
 }
 
-// What he hears, and so moves to.
+const own = () => app.getAppMetrics().map(metric => metric.pid);
+
+// What he hears, and so moves to. It waits while the assistant has his turn:
+// music would pass for his voice, and end his thinking.
 const ear = new Ear({
-  send: samples => send({ type: 'heard', samples }),
+  send: samples => { if (!voicing && !assisting) send({ type: 'heard', samples }); },
   changed: () => refresh(),
-  own: () => app.getAppMetrics().map(metric => metric.pid),
+  own,
 });
+
+// The assistant's voice, whenever Open WebUI plays it.
+const voice = new Ear({
+  send: samples => {
+    let power = 0;
+    for (let i = 0; i < samples.length; i++) power += samples[i]*samples[i];
+    if (power/samples.length > 1e-4) {
+      voiceAt = Date.now();
+      if (!voicing) { voicing = true; attend(); refresh(); }
+    }
+    if (voicing) send({ type: 'heard', samples });
+  },
+  changed: () => {},
+  own,
+});
+setInterval(() => { if (voicing && Date.now() - voiceAt > PAUSE) { voicing = false; refresh(); } }, 250);
+const follow = () => voice.choose(settings.assistant ? { match: VOICE } : null);
+const deafen = on => { ear.sleep(on); voice.sleep(on); };
+
+// It is Jarvis who is asked, so it is Jarvis who answers. Put away, he stays so.
+function attend() {
+  if (!hidden && settings.who !== 'jarvis') choose('jarvis');
+}
+
+// Open WebUI tells of his thinking, again with each piece of it. Should the word
+// to stop never come, as when a reply is cut off, he gives it up by himself.
+function assist(on) {
+  if (!on) { if (assisting) setThinking(false); return; }
+  if (!settings.assistant || hidden) return;
+  clearTimeout(patience);
+  patience = setTimeout(() => assist(false), PATIENCE);
+  if (assisting) return send({ type: 'thought' });
+  assisting = true;
+  attend();
+  setThinking(true);
+}
 
 function listen(choice) {
   settings.listen = choice; save();
@@ -93,7 +138,7 @@ function listen(choice) {
 function choose(who) {
   settings.who = who; hidden = false; save();
   stay();
-  ear.sleep(false);
+  deafen(false);
   send({ type: 'show', who });
   win.showInactive();
   refresh();
@@ -101,6 +146,7 @@ function choose(who) {
 
 function setThinking(on) {
   thinking = !!on;
+  if (!thinking) { assisting = false; clearTimeout(patience); }
   send({ type: 'think', on: thinking });
   refresh();
 }
@@ -110,7 +156,7 @@ function left() {
   if (!away) return;
   clearTimeout(away);
   away = null;
-  if (quitting) app.quit(); else if (hidden) { win.hide(); ear.sleep(true); }
+  if (quitting) app.quit(); else if (hidden) { win.hide(); deafen(true); }
 }
 
 function stay() {
@@ -122,7 +168,7 @@ function setHidden(value) {
   if (quitting) return;
   const was = hidden;
   hidden = value;
-  if (!hidden) { stay(); ear.sleep(false); win.showInactive(); }
+  if (!hidden) { stay(); deafen(false); win.showInactive(); }
   else if (!was) away = setTimeout(left, 7000);
   send({ type: 'visible', on: !hidden });
   refresh();
@@ -157,6 +203,8 @@ function refresh() {
     { type: 'separator' },
     { label: 'Thinking', type: 'checkbox', checked: thinking, click: item => setThinking(item.checked) },
     { label: 'Listen to', submenu: ear.menu(listen) },
+    { label: 'Follow J.A.R.V.I.S. in Open WebUI', type: 'checkbox', checked: settings.assistant,
+      click: item => { settings.assistant = item.checked; save(); if (!item.checked) assist(false); follow(); } },
     { type: 'separator' },
     { label: 'Size', submenu: Object.keys(SCALES).map(name => (
       { label: name === 'Medium' ? 'Medium (as in the browser)' : name, type: 'radio',
@@ -199,7 +247,7 @@ function serve() {
     };
     if (request.headers.origin || !hosts.includes(request.headers.host)) return reply(403, { error: 'refused' });
     const url = new URL(request.url, 'http://127.0.0.1');
-    const state = () => ({ who: settings.who, thinking, speaking, hidden, listening: ear.name(), fps: hidden ? 0 : rate, dgpu: !!process.env.HOLO_DGPU, bounds: win.getBounds() });
+    const state = () => ({ who: settings.who, thinking, speaking: speaking || voicing, hidden, listening: ear.name(), fps: hidden ? 0 : rate, dgpu: !!process.env.HOLO_DGPU, bounds: win.getBounds() });
     if (request.method === 'GET' && url.pathname === '/state') return reply(200, state());
     if (request.method === 'GET' && url.pathname === '/sources') {
       return void ear.refresh().then(() => reply(200, { listening: ear.name(),
@@ -225,6 +273,10 @@ function serve() {
         case '/hide': setHidden(true); break;
         case '/think': setThinking(q.get('on') !== '0'); break;
         case '/thought': send({ type: 'thought' }); break;
+        case '/assistant':
+          if (!['thinking', 'done'].includes(q.get('doing'))) return reply(400, { error: 'doing is thinking or done' });
+          assist(q.get('doing') === 'thinking');
+          break;
         case '/appear': send({ type: 'appear' }); break;
         case '/say':
           if (!size) return reply(400, { error: 'send the audio as the body' });
@@ -257,6 +309,7 @@ app.whenReady().then(() => {
   refresh();
   serve();
   ear.watch().then(() => ear.choose(settings.listen));
+  voice.watch().then(follow);
 });
-app.on('will-quit', () => ear.close());
+app.on('will-quit', () => { ear.close(); voice.close(); });
 app.on('window-all-closed', () => app.quit());

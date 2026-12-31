@@ -68,3 +68,28 @@ An assistant can post to the same commands on `http://127.0.0.1:8765`
 (`/show?who=`, `/think?on=`, `/thought`, `/say` with the audio as the body,
 `/stop`; `GET /state`). Local programs only: requests from web pages are refused.
 For other sound on the computer, see **Listening** above.
+
+## Open WebUI
+
+The widget follows J.A.R.V.I.S. in Open WebUI: it turns to Jarvis, thinks while
+the model reasons or uses a tool, and speaks with its voice.
+
+```bash
+python3 desktop/openwebui/install.py            # --remove takes it out again
+```
+
+That adds a small filter function to Open WebUI (its database is copied to
+`~/.local/share/holo-widget/` first). You can instead import
+`desktop/openwebui/holo_widget.py` under Admin Panel → Functions, switch it on
+and make it global. Its two settings are the id of the model to follow
+(`jarvis-assistant`) and the widget's address. The filter has to reach the
+widget, so Open WebUI must run on the same computer, outside a container.
+
+* **Thinking** comes from the filter. It ends when the answer starts, or when
+  the reply is stopped.
+* **Speaking** is heard: the widget listens to what plays under the title
+  `Open WebUI`, as Firefox names that tab's sound, and to nothing else there.
+  Other browsers name it differently and are not followed.
+* While he thinks or speaks, whatever else you chose under *Listen to* waits.
+* Hidden, he stays hidden. Untick *Follow J.A.R.V.I.S. in Open WebUI* in the tray
+  menu to switch this off.
