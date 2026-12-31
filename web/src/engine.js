@@ -94,6 +94,8 @@
       // Seconds since each began to appear; null once he is simply there.
       // what each is showing of the spectrum, lowest band first
       this.spectrum = { jarvis: new Float32Array(32), ultron: new Float32Array(32) };
+      this.rose = 0;                    // how far Ultron's rose has swelled, 0..1
+      this.roseRange = [1, 0];          // the quietest and loudest the sound has been lately
       this.arrival = { jarvis: null, ultron: null };
       this.leaving = { jarvis: false, ultron: false };     // then it runs backwards, to 0
 
@@ -218,6 +220,18 @@
       this.jarvisBursts.update(dt, this.jarvisVoice);
       const swell = rAmp * ultron;
       this.ultronSwell = this._approach(this.ultronSwell, swell, dt, swell > this.ultronSwell ? 0.09 : 0.32);
+
+      // The rose pumps with the rise and fall of the sound, the bass most of all,
+      // whatever its loudness: it is measured against how it has lately been, so
+      // that music, loud from end to end, does not hold it open.
+      const beat = 0.4*a0 + 0.6*b0, there = ultron*smoothstep(0.05, 0.3, a0), range = this.roseRange;
+      if (there > 0) {
+        range[0] = Math.min(beat, range[0] + 0.15*dt);
+        range[1] = Math.max(beat, range[1] - 0.15*dt);
+      }
+      const span = Math.max(range[1] - range[0], 0.25);
+      const open = there*Math.pow(clamp01((beat - (range[1] - span))/span), 1.5);
+      this.rose = this._approach(this.rose, open, dt, open > this.rose ? 0.035 : 0.16);
 
       const weave = this.weave;
       const out = smoothstep(0.02, 0.50, swell);

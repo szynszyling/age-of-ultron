@@ -120,8 +120,9 @@ Switches reset on reload.
   fine particles and strings of dots. The lower half is a fainter, turned
   mirror of the upper.
 * To sound, the dust shows the spectrum, shooting out in bars round his outline.
-* While Ultron speaks, the rose grows; nothing else changes size with his
-  voice. The currents quicken.
+* The rose swells on the beat: it follows how the sound rises and falls, the
+  bass most of all, not how loud it is. Nothing else changes size with loudness.
+  While Ultron speaks the currents quicken.
 * The built-in demo routes each line to its speaker. The file and microphone
   modes drive both models from the same input.
 

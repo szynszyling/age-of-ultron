@@ -1640,6 +1640,7 @@ uniform float uPhase;    // one turn per idle loop
 uniform float uTalk;
 uniform float uGain;
 uniform vec2 uBorn[11];  // by layer: size and light while he appears; 1, 1 once he is there
+uniform float uRose;     // how far the rose has swelled
 uniform float uRoots;    // and how much path to the core the roots still have to creep
 uniform float uBornAt;   // seconds since he began to appear; below 0, he is there
 uniform float uSuck;     // leaving: how far the core has got with swallowing its trash
@@ -1778,8 +1779,8 @@ vec3 turned(vec3 v, float part) {
   return v*cos(uCrown) + cross(k, v)*sin(uCrown) + k*dot(k, v)*(1.0 - cos(uCrown));
 }
 vec3 crowned(vec3 p, float part) {
-  // The rose grows with his voice.
-  return int(part + 0.5) != ${PART.rose} ? p : turned(p, part)*(1.0 - uClench)*(1.0 + 0.11*uTalk);
+  // The rose swells on the beat.
+  return int(part + 0.5) != ${PART.rose} ? p : turned(p, part)*(1.0 - uClench)*(1.0 + 0.2*uRose);
 }
 `;
 
@@ -2604,7 +2605,7 @@ ${TINT}void main() {
       this.gl = gl;
       const uniforms = ['uRes', 'uCam', 'uModel', 'uRotation', 'uTilt', 'uPhase', 'uTalk', 'uGain', 'uNoise',
         'uWin', 'uWinAt', 'uShape', 'uDouble', 'uLayer', 'uBend', 'uOut', 'uTone', 'uSnap', 'uRipple', 'uLead', 'uBands', 'uOff',
-        'uCrown', 'uClench', 'uRecall', 'uThinkClock', 'uShuffle', 'uStep', 'uRing', 'uTug', 'uTurn', 'uSprout', 'uDive', 'uBorn', 'uRoots', 'uTip', 'uBornAt', 'uSuck'];
+        'uCrown', 'uClench', 'uRecall', 'uThinkClock', 'uShuffle', 'uStep', 'uRing', 'uTug', 'uTurn', 'uSprout', 'uDive', 'uBorn', 'uRoots', 'uTip', 'uBornAt', 'uSuck', 'uRose'];
       this.windows = new Float32Array(12*PANELS);
       this.shapes = new Float32Array(12*PANELS);
       this.doubles = new Float32Array(3*PANELS);
@@ -2767,6 +2768,7 @@ ${TINT}void main() {
         gl.uniform1f(u.uTip, tip);
         gl.uniform1f(u.uBornAt, born ?? -1);
         gl.uniform1f(u.uSuck, suck);
+        gl.uniform1f(u.uRose, engine.rose);
         gl.uniform3fv(u.uBend, this.bends);
         gl.uniform4fv(u.uTone, this.tones);
         gl.uniform2fv(u.uSnap, this.snaps);
@@ -2856,7 +2858,7 @@ ${TINT}void main() {
     const model = engine.U;
     const phase = TAU * time / LOOP_SECONDS;
     const voice = engine.fastAmp, accent = engine.onset;
-    // Only the rose changes size with his voice (see the shaders).
+    // Only the rose changes size with sound (see the shaders).
     model.scale = 0.91 + 0.011*Math.sin(phase*3 + 0.6);
     model.gain = (0.93 + 0.04*Math.sin(phase*2 + 1.1) + 0.07*engine.ultronSwell + 0.03*voice)
       *(1 + 0.05*engine.surge);
